@@ -1,0 +1,164 @@
+"""Settings, constants and shared state used by every other part (also checks that Pillow is installed)."""
+import logging
+import logging.handlers
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+
+# ---- running as a packaged .exe (PyInstaller)? Data then lives next to the .exe, not in a temp folder ----
+FROZEN = bool(getattr(sys, "frozen", False))
+APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # split: project folder, one level above this package
+ENTRY_SCRIPT = os.path.join(APP_DIR, "convenient_compressor.py")  # split: the start-up file
+APP_TITLE = "Convenient Compressor"
+if sys.stdout is None:  # a windowed .exe has no console: give print() somewhere harmless to go
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
+
+
+def _pause():
+    """'Press Enter to close' for the console version. Nothing to wait for in the windowed .exe."""
+    if FROZEN:
+        return
+    try:
+        input("Press Enter to close...")
+    except Exception:
+        pass
+
+
+def _fatal(msg):
+    """Tell the person something went wrong: printed, and as a message box in the .exe (it has no console)."""
+    print(msg)
+    if FROZEN and os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(0, msg, APP_TITLE, 0x10)
+        except Exception:
+            pass
+
+
+VERSION = "v16"
+try:
+    from PIL import Image, ImageChops, ImageStat
+except ImportError as _e:
+    print("Convenient Compressor", VERSION)
+    print("Pillow could not be loaded by this Python:")
+    print("  Python:", sys.executable, sys.version.split()[0])
+    print("  Reason:", _e)
+    if not FROZEN and not os.environ.get("SQUEEZER_RETRY"):
+        print("Trying to install Pillow now...")
+        _cmd = [sys.executable, "-m", "pip", "install", "--upgrade"]
+        if subprocess.call(_cmd + ["pillow"]) == 0 or subprocess.call(_cmd + ["--user", "pillow"]) == 0:
+            _env = dict(os.environ, SQUEEZER_RETRY="1")
+            sys.exit(subprocess.call([sys.executable, ENTRY_SCRIPT] + sys.argv[1:], env=_env))
+    print("Could not fix this automatically. Please send me everything printed above, and the output of:")
+    print('  "%s" -m pip install pillow' % sys.executable)
+    if FROZEN:
+        _fatal("This build is missing Pillow, so it cannot work with images.\n\n%s" % _e)
+    else:
+        _pause()
+    sys.exit(1)
+
+try:
+    from PIL import features as _features
+
+    if not _features.check("webp"):
+        print("Your Pillow was built without WebP support. Fix:  python -m pip install --upgrade pillow")
+        _pause()
+        sys.exit(1)
+except ImportError:
+    pass
+
+HEIC_OK = False
+try:  # optional: lets the program read iPhone/Android .heic photos
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    HEIC_OK = True
+except Exception:
+    pass
+
+EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
+if HEIC_OK:
+    EXTS |= {".heic", ".heif"}
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mts", ".m2ts", ".flv"}
+# key -> (official HandBrake preset name, output suffix, short label)
+VIDEO_PRESETS = {
+    "gameplay": ("Very Fast 480p30", "_480p", "480p30"),
+    "balanced": ("Fast 1080p30", "_1080p", "1080p30"),
+    "high": ("HQ 1080p30 Surround", "_1080p_hq", "HQ 1080p30"),
+    "keep4k": ("Fast 2160p60 4K HEVC", "_4k_hevc", "4K HEVC"),
+}
+OUT_SUFFIX_RE = re.compile(r"_(480p|1080p|1080p_hq|4k_hevc|hb)(_gpu|_slow)?(_h264)?(_\d+)?$")
+ENC_METHOD = [5]  # WebP encoder effort for real runs (0 fastest .. 6 smallest)
+GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}  # NVENC quality fallback values
+# choices from the Options box (set by /api/start for each run)
+OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc"}
+BASE_DIR0 = APP_DIR
+PROFILES_PATH = os.path.join(BASE_DIR0, "profiles.json")
+_EMPTY_SRC = {"folders": [], "files": [], "rec": True, "label": ""}
+DEFAULT_PROFILES = {
+    "PS5 screenshots": {"preset": "balanced", "opts": {"protect": True, "meta": "keep"}, "image": dict(_EMPTY_SRC)},
+    "PS5 videos": {"vpreset": "gameplay", "opts": {"gpu": True, "protect": True}, "video": dict(_EMPTY_SRC)},
+    "Phone photos": {"preset": "balanced", "opts": {"protect": True, "min_img_kb": 300, "meta": "keep"}, "image": dict(_EMPTY_SRC)},
+    "Phone videos": {"vpreset": "balanced", "opts": {"protect": True, "gpu": True, "min_vmbps": 6}, "video": dict(_EMPTY_SRC)},
+}
+REPORT_DIR = os.path.join(APP_DIR, "reports")
+RUNS = {}  # run id -> metadata for the report
+RUN_ID = [0]
+HB_CUSTOM = [""]
+SKIP_DIRS = {"$recycle.bin", "system volume information", "_squeezer_originals"}
+
+# ladder = qualities to try in order; stops at the first one that meets min_psnr (dB)
+PRESETS = {
+    "balanced": {"ladder": [90, 95, "lossless"], "min_psnr": 38.0},
+    "high": {"ladder": [95, 98, "lossless"], "min_psnr": 42.0},
+    "archive": {"ladder": ["lossless"], "min_psnr": None},
+    "max": {"ladder": [80, 90], "min_psnr": 34.0},
+}
+
+LOCK = threading.Lock()
+ITEMS = {}  # id -> item dict
+NEXT_ID = [0]
+JOB = {"running": False, "results": [], "total": 0, "cancel": threading.Event(), "allow_delete": False, "outdir": "", "cur": None, "vpreset": VIDEO_PRESETS["gameplay"], "already": 0,
+       "pause": threading.Event(), "gpu": None, "gpu_broken": False, "vkey": "gameplay", "shutdown": False}
+RESERVED = set()
+LAST_SEEN = [time.time()]
+
+
+class Cancelled(Exception):
+    pass
+
+
+def _thumb(p):
+    with Image.open(p) as im:
+        try:
+            im.draft("RGB", (96, 96))
+        except Exception:
+            pass
+        im = im.convert("RGB")
+        im.thumbnail((24, 24))
+        return im.copy()
+
+
+def same_picture(thumb_a, path_b):
+    """True when path_b shows the same picture as thumb_a (tiny-thumbnail comparison)."""
+    try:
+        tb = _thumb(path_b)
+        ta = thumb_a
+        if ta.size != tb.size:
+            tb = tb.resize(ta.size)
+        d = ImageStat.Stat(ImageChops.difference(ta, tb)).mean
+        return sum(d) / len(d) < 8.0
+    except Exception:
+        return False
+
+
+BASE_DIR = APP_DIR
+
+LOG = logging.getLogger("squeezer")

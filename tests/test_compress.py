@@ -1,7 +1,7 @@
 ﻿"""End-to-end: real files are compressed by the real engine."""
 import os
 
-import convenient_compressor as S
+from conftest import S
 from conftest import start_and_wait
 
 

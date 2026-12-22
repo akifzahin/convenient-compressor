@@ -1,5 +1,5 @@
 ﻿"""Small pure-function tests: no server, no files."""
-import convenient_compressor as S
+from conftest import S
 
 
 def test_fmt_bytes():

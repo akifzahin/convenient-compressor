@@ -1,0 +1,284 @@
+"""The FFmpeg video engine: finding/installing FFmpeg and encoding videos."""
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import threading
+from .core import APP_DIR, APP_TITLE, Cancelled, GPU_Q, LOG, OPT
+
+
+FF_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+FF_ANY_OS = [False]  # tests only: allow the Windows download logic to run elsewhere
+NOWIN = 0x08000000 if os.name == "nt" else 0
+_FF = {"enc": {}, "ver": {}, "gpu": {}}
+FFINST = {"state": "idle", "msg": "", "pct": 0, "error": ""}
+# per preset: biggest height kept (smaller videos are not enlarged), frame-rate cap (0 = none), CPU quality (lower = better)
+FF_PRESETS = {
+    "gameplay": {"h": 480, "fps": 30, "crf": 28},
+    "balanced": {"h": 1080, "fps": 30, "crf": 26},
+    "high": {"h": 1080, "fps": 30, "crf": 22},
+    "keep4k": {"h": 2160, "fps": 60, "crf": 26},
+}
+_AUDIO_TROUBLE = re.compile(r"(?i)(container|write header|tag|aac|opus|pcm|ac-?3|dts|flac|vorbis|mp3|audio)")
+
+FF_CUSTOM = [None]  # None = not loaded yet; '' = none chosen
+FF_PATH_FILE = os.path.join(APP_DIR, "ffmpeg_path.txt")
+
+
+def ff_custom():
+    if FF_CUSTOM[0] is None:
+        try:
+            with open(FF_PATH_FILE, encoding="utf-8") as f:
+                FF_CUSTOM[0] = f.read().strip()
+        except OSError:
+            FF_CUSTOM[0] = ""
+    return FF_CUSTOM[0]
+
+
+def ff_set_custom(p):
+    """The user points at their own ffmpeg (a file, or a folder that holds it). Returns the exe path or raises."""
+    p = (p or "").strip().strip('"')
+    exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    if os.path.isdir(p):
+        for c in (os.path.join(p, exe), os.path.join(p, "bin", exe)):
+            if os.path.isfile(c):
+                p = c
+                break
+    if not os.path.isfile(p):
+        raise RuntimeError("That file or folder does not exist.")
+    r = subprocess.run([p, "-version"], capture_output=True, timeout=30, creationflags=NOWIN)
+    if r.returncode != 0 or b"ffmpeg" not in r.stdout[:200].lower():
+        raise RuntimeError("That file does not look like ffmpeg.")
+    FF_CUSTOM[0] = p
+    with open(FF_PATH_FILE, "w", encoding="utf-8") as f:
+        f.write(p)
+    for k in ("ver", "enc", "gpu"):
+        _FF[k].pop(p, None)
+    return p
+
+
+def find_ffmpeg():
+    exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    cands = [ff_custom(), os.path.join(APP_DIR, exe), os.path.join(APP_DIR, "ffmpeg", exe), os.path.join(APP_DIR, "ffmpeg", "bin", exe)]
+    w = shutil.which("ffmpeg")
+    if w:
+        cands.append(w)
+    if os.name == "nt":
+        la = os.environ.get("LOCALAPPDATA")
+        if la:
+            cands.append(os.path.join(la, "Microsoft", "WinGet", "Links", "ffmpeg.exe"))
+        pf = os.environ.get("ProgramFiles")
+        if pf:
+            cands.append(os.path.join(pf, "ffmpeg", "bin", "ffmpeg.exe"))
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def ff_run(ff, args, timeout=30):
+    return subprocess.run([ff, "-hide_banner"] + list(args), capture_output=True, timeout=timeout, creationflags=NOWIN)
+
+
+def ff_version(ff):
+    if ff not in _FF["ver"]:
+        try:
+            line = (ff_run(ff, ["-version"]).stdout.decode("utf-8", "replace").splitlines() or [""])[0]
+            m = re.search(r"version\s+(\S+)", line)
+            _FF["ver"][ff] = m.group(1) if m else (line[:60] or "(no output)")
+        except Exception as e:  # noqa
+            _FF["ver"][ff] = "could not run: %s" % e
+    return _FF["ver"][ff]
+
+
+def ff_encoders(ff):
+    """Names of the encoders this ffmpeg has (cached)."""
+    if ff not in _FF["enc"]:
+        names = set()
+        try:
+            for line in ff_run(ff, ["-encoders"]).stdout.decode("utf-8", "replace").splitlines():
+                p = line.split()
+                if len(p) >= 2 and len(p[0]) == 6 and set(p[0]) <= set("VASFSXBD."):
+                    names.add(p[1])
+        except Exception as e:  # noqa
+            LOG.info("could not list ffmpeg encoders: %s", e)
+        _FF["enc"][ff] = names
+    return _FF["enc"][ff]
+
+
+def ff_gpu_ok(ff):
+    """Does this PC's graphics card really encode HEVC with NVENC? A tiny test encode, cached."""
+    if ff not in _FF["gpu"]:
+        ok = False
+        if "hevc_nvenc" in ff_encoders(ff):
+            try:
+                r = ff_run(ff, ["-f", "lavfi", "-i", "color=c=black:s=640x360:d=0.2:r=10", "-c:v", "hevc_nvenc", "-f", "null", "-"], timeout=40)
+                ok = r.returncode == 0
+            except Exception:  # noqa
+                ok = False
+        _FF["gpu"][ff] = ok
+    return _FF["gpu"][ff]
+
+
+def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=None, ss=None):
+    """The ffmpeg command line. mode: 'gpu' (NVIDIA), 'cpu' (x265 medium) or 'slow' (x265 slow)."""
+    p = FF_PRESETS.get(vkey) or FF_PRESETS["balanced"]
+    enc = ff_encoders(ff)
+    cmd = [ff, "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+    if mode == "gpu":
+        cmd += ["-hwaccel", "auto"]  # decode on the graphics card too; falls back to the CPU by itself
+    if ss:
+        cmd += ["-ss", str(ss)]
+    cmd += ["-i", src]
+    if secs:
+        cmd += ["-t", str(int(secs))]
+    cmd += ["-map", "0:v:0", "-map", "0:a?", "-sn", "-dn", "-map_metadata", "0"]
+    vf = []
+    if p["h"]:
+        vf.append("scale=-2:'min(%d,ih)'" % p["h"])
+    fps = info.get("f") or 0
+    if p["fps"] and fps > p["fps"] + 0.5:
+        vf.append("fps=%d" % p["fps"])
+    if vf:
+        cmd += ["-vf", ",".join(vf)]
+    codec = codec or OPT.get("vcodec", "hevc")
+    if codec == "h264" and mode == "gpu" and "h264_nvenc" in enc:  # plays everywhere, files are bigger
+        cmd += ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(max(18, GPU_Q.get(vkey, 28) - 2)), "-b:v", "0"]
+    elif codec == "h264" and "libx264" in enc:
+        cmd += ["-c:v", "libx264", "-preset", "slow" if mode == "slow" else "medium", "-crf", str(max(18, p["crf"] - 3))]
+    elif mode == "gpu" and "hevc_nvenc" in enc:
+        cmd += ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(GPU_Q.get(vkey, 28)), "-b:v", "0", "-tag:v", "hvc1"]
+    elif "libx265" in enc:
+        cmd += ["-c:v", "libx265", "-preset", "slow" if mode == "slow" else "medium", "-crf", str(p["crf"]),
+                "-x265-params", "log-level=error", "-tag:v", "hvc1"]
+    else:  # a build without x265: H.264 instead (bigger files)
+        cmd += ["-c:v", "libx264", "-preset", "slow" if mode == "slow" else "medium", "-crf", str(max(18, p["crf"] - 5))]
+    cmd += ["-pix_fmt", "yuv420p"]
+    cmd += ["-c:a", "copy"] if audio_copy else ["-c:a", "aac", "-b:a", "160k"]
+    cmd += ["-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out]
+    return cmd
+
+
+def _run_ff(cmd, item, cancel, dur):
+    """Run ffmpeg and keep item['pct'] up to date. Returns (exit code, last stderr lines)."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
+    errs = []
+
+    def drain():
+        for line in proc.stderr:
+            errs.append(line.decode("utf-8", "replace").rstrip())
+            del errs[:-40]
+
+    t = threading.Thread(target=drain, daemon=True)
+    t.start()
+    try:
+        for raw in iter(proc.stdout.readline, b""):
+            if cancel.is_set():
+                proc.terminate()
+                raise Cancelled()
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("out_time_us=") and dur:
+                try:
+                    item["pct"] = max(0.0, min(99.9, int(line.split("=", 1)[1]) / 1e6 / dur * 100.0))
+                except ValueError:
+                    pass
+        rc = proc.wait()
+        t.join(2)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    return rc, errs
+
+
+def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=None, ss=None):
+    """Encode one video. Returns (exit code, error lines, note). Retries once with AAC audio when the
+    original audio cannot be copied into an MP4."""
+    dur = info.get("d") or 0
+    if secs and dur:
+        dur = min(dur, secs)
+    rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, True, codec, ss), item, cancel, dur)
+    note = ""
+    if rc != 0 and _AUDIO_TROUBLE.search(" ".join(errs[-6:])):
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        item["pct"] = 0.0
+        rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, False, codec, ss), item, cancel, dur)
+        if rc == 0:
+            note = "audio re-encoded to AAC"
+    return rc, errs, note
+
+
+def install_ffmpeg(log=print, prog=None):
+    """Windows: download the official 'release essentials' build (gyan.dev), check its SHA-256, unpack ffmpeg.exe
+    (and ffprobe.exe) into the 'ffmpeg' folder next to the program."""
+    import tempfile
+    import urllib.request
+    import zipfile
+
+    if os.name != "nt" and not FF_ANY_OS[0]:
+        raise RuntimeError("automatic download is Windows-only - install FFmpeg with your package manager")
+    hdr = {"User-Agent": APP_TITLE}
+    log("Checking the download...")
+    with urllib.request.urlopen(urllib.request.Request(FF_URL + ".sha256", headers=hdr), timeout=30) as r:
+        want = (r.read(300).decode("ascii", "replace").split() or [""])[0].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", want):
+        raise RuntimeError("could not read the checksum of the download")
+    fd, tmpzip = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    try:
+        h = hashlib.sha256()
+        with urllib.request.urlopen(urllib.request.Request(FF_URL, headers=hdr), timeout=60) as r, open(tmpzip, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            got = 0
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                f.write(b)
+                h.update(b)
+                got += len(b)
+                log("Downloading FFmpeg... %d of %d MB" % (got >> 20, total >> 20) if total else "Downloading FFmpeg... %d MB" % (got >> 20))
+                if prog and total:
+                    prog(min(95, int(95 * got / total)))
+        if h.hexdigest() != want:
+            raise RuntimeError("the download did not match its checksum, so it was not installed")
+        log("Unpacking...")
+        dest = os.path.join(APP_DIR, "ffmpeg")
+        os.makedirs(dest, exist_ok=True)
+        with zipfile.ZipFile(tmpzip) as z:
+            for exe in ("ffmpeg.exe", "ffprobe.exe"):
+                names = [n for n in z.namelist() if n.lower().endswith("/bin/" + exe)]
+                if not names:
+                    if exe == "ffmpeg.exe":
+                        raise RuntimeError("ffmpeg.exe was not inside the download")
+                    continue
+                part = os.path.join(dest, exe + ".part")
+                with z.open(names[0]) as src_, open(part, "wb") as dst:
+                    shutil.copyfileobj(src_, dst)
+                os.chmod(part, 0o755)
+                os.replace(part, os.path.join(dest, exe))
+    finally:
+        try:
+            os.remove(tmpzip)
+        except OSError:
+            pass
+    ff = os.path.join(dest, "ffmpeg.exe")
+    chk = subprocess.run([ff, "-version"], capture_output=True, timeout=60, creationflags=NOWIN)
+    if chk.returncode != 0:
+        raise RuntimeError("the downloaded ffmpeg.exe does not start")
+    for k in ("ver", "enc", "gpu"):
+        _FF[k].pop(ff, None)
+    return ff
+
+
+def ffinstall_run():
+    FFINST.update(state="running", msg="Starting...", pct=0, error="")
+    try:
+        p = install_ffmpeg(lambda m: FFINST.update(msg=m), lambda n: FFINST.update(pct=n))
+        FFINST.update(state="done", msg="Installed: " + p, pct=100)
+    except Exception as e:  # noqa
+        LOG.warning("FFmpeg download failed: %s", e, exc_info=True)
+        FFINST.update(state="error", error=str(e)[:300])
