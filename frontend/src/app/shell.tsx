@@ -1,10 +1,11 @@
 import type { ReactNode } from "react"
-import { Gauge, History, Moon, Settings, Sun } from "lucide-react"
+import { Gauge, History, Moon, Settings, Sun, type LucideIcon } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { api } from "@/shared/lib/api"
 import { useApp, type Step } from "@/shared/lib/store"
 import { useTheme } from "@/shared/hooks/use-theme"
 import { cn } from "@/shared/lib/utils"
+import logo from "@/shared/assets/logo.png"
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "select", label: "Select" },
@@ -13,6 +14,15 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "progress", label: "Compress" },
   { id: "results", label: "Done" },
 ]
+
+function NavButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" onClick={onClick} title={label}>
+      <Icon />
+      <span className="hidden sm:inline">{label}</span>
+    </Button>
+  )
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const { step, patch } = useApp()
@@ -32,31 +42,20 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-5 pb-16">
-      <header className="flex items-center gap-3 py-5">
+      <header className="mt-5 mb-6 flex items-center gap-1 rounded-2xl border bg-card px-3 py-2">
         <div className="display flex flex-1 items-center gap-2.5 text-lg font-bold tracking-tight">
-          <svg viewBox="0 0 32 32" className="size-7" aria-hidden="true">
-            <rect width="32" height="32" rx="8" fill="var(--primary)" />
-            <path d="M8 10h16M11 16h10M14 22h4" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-          </svg>
+          <img src={logo} alt="" className="size-8 rounded-lg object-contain" />
           Convenient Compressor
         </div>
         {!inRun && (
           <>
-            <Button variant="ghost" size="icon" onClick={() => go("history")} aria-label="History" title="History">
-              <History />
-            </Button>
-            <Button variant="ghost" size="icon" onClick={() => go("speed")} aria-label="Speed test" title="Speed test">
-              <Gauge />
-            </Button>
-            <Button variant="ghost" size="icon" onClick={() => go("settings")} aria-label="Settings" title="Settings">
-              <Settings />
-            </Button>
+            <NavButton icon={History} label="History" onClick={() => go("history")} />
+            <NavButton icon={Gauge} label="Speed test" onClick={() => go("speed")} />
+            <NavButton icon={Settings} label="Settings" onClick={() => go("settings")} />
           </>
         )}
-        <Button variant="ghost" size="icon" onClick={toggle} aria-label="Switch light or dark theme">
-          {theme === "dark" ? <Sun /> : <Moon />}
-        </Button>
-        <Button variant="outline" size="sm" onClick={quit}>
+        <NavButton icon={theme === "dark" ? Sun : Moon} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggle} />
+        <Button variant="outline" size="sm" className="ml-1" onClick={quit}>
           Quit
         </Button>
       </header>

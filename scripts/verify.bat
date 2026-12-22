@@ -1,6 +1,6 @@
 @echo off
 rem One click: lint + backend tests + frontend build. Run before every commit.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo === Python: lint ===
 py -m ruff check . || goto :fail
 echo.
