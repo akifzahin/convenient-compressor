@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
-import { Hero } from "@/components/hero"
-import { SqueezeBar } from "@/components/squeeze-bar"
-import { api, sleep, type Cur, type StatusResp } from "@/lib/api"
-import { fmt, fmtDur } from "@/lib/format"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { Card, CardContent } from "@/shared/ui/card"
+import { Progress } from "@/shared/ui/progress"
+import { Hero } from "@/shared/components/hero"
+import { SqueezeBar } from "@/shared/components/squeeze-bar"
+import { api, sleep, type Cur, type StatusResp } from "@/shared/lib/api"
+import { fmt, fmtDur } from "@/shared/lib/format"
+import { useApp } from "@/shared/lib/store"
 
 export function ProgressScreen() {
   const { items, results, startedAt, patch } = useApp()

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Bar, BarChart, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import { fmt } from "@/lib/format"
+import { fmt } from "@/shared/lib/format"
 
 export interface Row {
   name: string

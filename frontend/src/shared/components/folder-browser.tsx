@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { ChevronLeft, Folder, HardDrive, Loader2, X } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { api, type DirList } from "@/lib/api"
+import { Button } from "@/shared/ui/button"
+import { api, type DirList } from "@/shared/lib/api"
 
 // A folder picker that looks like the rest of the app. The Python side lists the folders.
 export function FolderBrowser({

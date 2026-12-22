@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { api, sleep } from "@/lib/api"
-import { baseName } from "@/lib/format"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { Card, CardContent } from "@/shared/ui/card"
+import { api, sleep } from "@/shared/lib/api"
+import { baseName } from "@/shared/lib/format"
+import { useApp } from "@/shared/lib/store"
 
 interface BenchRow {
   file: string

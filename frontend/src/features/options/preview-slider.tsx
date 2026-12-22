@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { api, type Item, type PreviewResp } from "@/lib/api"
-import { fmt } from "@/lib/format"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { api, type Item, type PreviewResp } from "@/shared/lib/api"
+import { fmt } from "@/shared/lib/format"
+import { useApp } from "@/shared/lib/store"
 
 // Compress one sample with the current choices and let the person drag between before and after.
 export function PreviewSlider({ list }: { list: Item[] }) {

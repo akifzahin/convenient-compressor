@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { FFInfo, Item, ResultItem } from "@/lib/api"
+import type { FFInfo, Item, ResultItem } from "@/shared/lib/api"
 
 export type Step =
   | "welcome"

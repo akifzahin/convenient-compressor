@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
 import { FolderOpen, Gauge, ShieldCheck } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { SqueezeBar } from "@/components/squeeze-bar"
-import { api, type RunInfo, type SavedSettings } from "@/lib/api"
-import { scanAndRoute } from "@/lib/scan"
-import { useApp, type ImgFmt, type Preset, type VCodec, type VSize, type VSpeed } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { SqueezeBar } from "@/shared/components/squeeze-bar"
+import { api, type RunInfo, type SavedSettings } from "@/shared/lib/api"
+import { scanAndRoute } from "@/features/select/scan"
+import { useApp, type ImgFmt, type Preset, type VCodec, type VSize, type VSpeed } from "@/shared/lib/store"
 
 const GB = 1024 ** 3
 

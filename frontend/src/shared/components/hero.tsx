@@ -1,6 +1,6 @@
-import { useCountUp } from "@/hooks/use-count-up"
-import { fmt } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { useCountUp } from "@/shared/hooks/use-count-up"
+import { fmt } from "@/shared/lib/format"
+import { cn } from "@/shared/lib/utils"
 
 // The big number that every screen leads with. Give `bytes` to count up and format as a size,
 // or give `value` (and optionally `unit`) to show text as it is.

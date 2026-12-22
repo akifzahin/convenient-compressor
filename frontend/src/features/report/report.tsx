@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { ChartCard, toRow, type Row } from "@/components/chart-card"
-import { Hero } from "@/components/hero"
-import { api, sleep, type Item } from "@/lib/api"
-import { baseName, dirName, fmt } from "@/lib/format"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { ChartCard, toRow, type Row } from "@/features/report/chart-card"
+import { Hero } from "@/shared/components/hero"
+import { api, sleep, type Item } from "@/shared/lib/api"
+import { baseName, dirName, fmt } from "@/shared/lib/format"
+import { useApp } from "@/shared/lib/store"
 
 const MB = 1024 * 1024
 

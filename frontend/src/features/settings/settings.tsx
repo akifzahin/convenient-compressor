@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
-import { ChoiceCards, type Opt } from "@/components/choice-cards"
-import { FolderBrowser } from "@/components/folder-browser"
-import { api, type FFInfo } from "@/lib/api"
-import { useApp, type ImgFmt, type VCodec } from "@/lib/store"
-import { useTheme } from "@/hooks/use-theme"
+import { Button } from "@/shared/ui/button"
+import { Card, CardContent } from "@/shared/ui/card"
+import { Checkbox } from "@/shared/ui/checkbox"
+import { Input } from "@/shared/ui/input"
+import { ChoiceCards, type Opt } from "@/shared/components/choice-cards"
+import { FolderBrowser } from "@/shared/components/folder-browser"
+import { api, type FFInfo } from "@/shared/lib/api"
+import { useApp, type ImgFmt, type VCodec } from "@/shared/lib/store"
+import { useTheme } from "@/shared/hooks/use-theme"
 
 const IMG: Opt<ImgFmt>[] = [
   { value: "webp", title: "WebP", hint: "Smallest" },

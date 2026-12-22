@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { CheckCircle2, CircleAlert, Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Progress } from "@/components/ui/progress"
-import { api, sleep, type FFInfo, type FFStatus } from "@/lib/api"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { Card, CardContent } from "@/shared/ui/card"
+import { Input } from "@/shared/ui/input"
+import { Progress } from "@/shared/ui/progress"
+import { api, sleep, type FFInfo, type FFStatus } from "@/shared/lib/api"
+import { useApp } from "@/shared/lib/store"
 
 function Row({ state, title, detail }: { state: "ok" | "warn" | "busy"; title: string; detail: string }) {
   return (

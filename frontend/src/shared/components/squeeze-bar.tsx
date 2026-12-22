@@ -1,5 +1,5 @@
-import { fmt } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { fmt } from "@/shared/lib/format"
+import { cn } from "@/shared/lib/utils"
 
 // The signature element: the striped area is the space you get back, the solid bar is what remains.
 export function SqueezeBar({

@@ -1,5 +1,5 @@
-import { api, type FFInfo, type Item } from "@/lib/api"
-import { useApp } from "@/lib/store"
+import { api, type FFInfo, type Item } from "@/shared/lib/api"
+import { useApp } from "@/shared/lib/store"
 
 // Finds the photos and videos in the chosen folders and files, then moves on:
 // to Setup when there are videos but no FFmpeg yet, otherwise straight to the Report.

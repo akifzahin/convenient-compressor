@@ -1,10 +1,10 @@
 import type { ReactNode } from "react"
 import { Gauge, History, Moon, Settings, Sun } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { api } from "@/lib/api"
-import { useApp, type Step } from "@/lib/store"
-import { useTheme } from "@/hooks/use-theme"
-import { cn } from "@/lib/utils"
+import { Button } from "@/shared/ui/button"
+import { api } from "@/shared/lib/api"
+import { useApp, type Step } from "@/shared/lib/store"
+import { useTheme } from "@/shared/hooks/use-theme"
+import { cn } from "@/shared/lib/utils"
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "select", label: "Select" },

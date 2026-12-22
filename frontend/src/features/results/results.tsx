@@ -1,11 +1,11 @@
 import { useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Hero } from "@/components/hero"
-import { SqueezeBar } from "@/components/squeeze-bar"
-import { api, type DeleteResp } from "@/lib/api"
-import { baseName, dirName, fmt } from "@/lib/format"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Hero } from "@/shared/components/hero"
+import { SqueezeBar } from "@/shared/components/squeeze-bar"
+import { api, type DeleteResp } from "@/shared/lib/api"
+import { baseName, dirName, fmt } from "@/shared/lib/format"
+import { useApp } from "@/shared/lib/store"
 
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
 

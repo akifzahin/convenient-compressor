@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Hero } from "@/components/hero"
-import { api, type HistoryRow } from "@/lib/api"
-import { fmt } from "@/lib/format"
-import { useApp } from "@/lib/store"
+import { Button } from "@/shared/ui/button"
+import { Hero } from "@/shared/components/hero"
+import { api, type HistoryRow } from "@/shared/lib/api"
+import { fmt } from "@/shared/lib/format"
+import { useApp } from "@/shared/lib/store"
 
 const num = (v: string | undefined) => Number(v) || 0
 
