@@ -1,4 +1,4 @@
-﻿"""Tests that talk to the real HTTP server (token, scan, folders, settings, history)."""
+"""Tests that talk to the real HTTP server (token, scan, folders, settings, history)."""
 import os
 import urllib.error
 

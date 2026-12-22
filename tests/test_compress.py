@@ -1,4 +1,4 @@
-﻿"""End-to-end: real files are compressed by the real engine."""
+"""End-to-end: real files are compressed by the real engine."""
 import os
 
 from conftest import S

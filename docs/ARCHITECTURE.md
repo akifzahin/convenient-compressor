@@ -1,4 +1,4 @@
-﻿# Architecture
+# Architecture
 
 Browser (React) <-> `/api/*` JSON <-> Python server (127.0.0.1) <-> Pillow / FFmpeg / SQLite.
 

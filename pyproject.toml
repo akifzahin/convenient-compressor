@@ -1,0 +1,9 @@
+[tool.ruff]
+line-length = 140
+target-version = "py38"
+extend-exclude = ["frontend", "compressor/classic_ui.py"]
+
+[tool.ruff.lint]
+# Only real mistakes: syntax errors, undefined names, unused imports.
+select = ["E9", "F"]
+ignore = ["F841"]  # unused local variables are harmless here

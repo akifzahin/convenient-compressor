@@ -1,4 +1,4 @@
-﻿"""Preview and savings-estimate endpoints."""
+"""Preview and savings-estimate endpoints."""
 import time
 
 import pytest

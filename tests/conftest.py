@@ -1,4 +1,4 @@
-﻿"""Shared test setup: imports the backend, redirects ALL its data files into a temp folder
+"""Shared test setup: imports the backend, redirects ALL its data files into a temp folder
 (so tests never touch your real squeezer.db / settings / reports), and starts a throwaway server."""
 import json
 import os
@@ -17,7 +17,6 @@ os.environ["CC_DATA_DIR"] = tempfile.mkdtemp(prefix="cc_test_data_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)  # so "import compressor" finds the package next to this tests folder
 
-import compressor  # noqa: E402
 from compressor import (bench, core, debug, delete, desktop, dups, estimate, ffmpeg as ffmpeg_mod, images,  # noqa: E402
                         probe, profiles, reports, selftest, server, state)
 from PIL import Image  # noqa: E402

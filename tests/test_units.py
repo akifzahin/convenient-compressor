@@ -1,4 +1,4 @@
-﻿"""Small pure-function tests: no server, no files."""
+"""Small pure-function tests: no server, no files."""
 from conftest import S
 
 

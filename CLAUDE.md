@@ -1,4 +1,4 @@
-﻿# Convenient Compressor
+# Convenient Compressor
 
 Local app that shrinks PS4/PS5 and phone screenshots and videos so they are cheap to keep in Google Photos.
 Python backend (stdlib web server) + React frontend. Windows is the main target; it ships later as a single `.exe`.
