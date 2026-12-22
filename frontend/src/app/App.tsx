@@ -6,17 +6,15 @@ import { ProgressScreen } from "@/features/progress/progress"
 import { Results } from "@/features/results/results"
 import { Report } from "@/features/report/report"
 import { Select } from "@/features/select/select"
-import { Settings } from "@/features/settings/settings"
 import { Setup } from "@/features/setup/setup"
-import { Speed } from "@/features/speed/speed"
 import { Welcome } from "@/features/welcome/welcome"
 import { api } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
 export default function App() {
-  const { step, stopped } = useApp()
+  const { step } = useApp()
 
-  // The Python program closes itself when nothing has talked to it for a while.
+  // The Python program closes itself a few minutes after the last tab is closed (it stops hearing these pings).
   useEffect(() => {
     const ping = () => {
       void api("/api/ping").catch(() => undefined)
@@ -25,10 +23,6 @@ export default function App() {
     const t = window.setInterval(ping, 30000)
     return () => window.clearInterval(t)
   }, [])
-
-  if (stopped) {
-    return <p className="p-10">Convenient Compressor has stopped. You can close this tab.</p>
-  }
 
   return (
     <Shell>
@@ -40,8 +34,6 @@ export default function App() {
       {step === "progress" && <ProgressScreen />}
       {step === "results" && <Results />}
       {step === "history" && <History />}
-      {step === "speed" && <Speed />}
-      {step === "settings" && <Settings />}
     </Shell>
   )
 }

@@ -10,8 +10,6 @@ export type Step =
   | "progress"
   | "results"
   | "history"
-  | "speed"
-  | "settings"
 export type Preset = "balanced" | "max" | "high" | "archive"
 export type VSize = "gameplay" | "balanced" | "high" | "keep4k"
 export type VSpeed = "gpu" | "cpu" | "slow"
@@ -46,7 +44,6 @@ interface AppState {
   afterSetup: Step
   returnTo: Step
   setupDone: boolean
-  stopped: boolean
   ff: FFInfo | null
   folders: string[]
   files: string[]
@@ -77,7 +74,6 @@ export const useApp = create<AppState>()((set) => ({
   afterSetup: "report",
   returnTo: "welcome",
   setupDone: false,
-  stopped: false,
   ff: null,
   folders: [],
   files: [],

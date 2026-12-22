@@ -3,6 +3,7 @@ import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Input } from "@/shared/ui/input"
 import { ChoiceCards, type Opt } from "@/shared/components/choice-cards"
+import { SpeedCheck } from "./speed-check"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { FolderBrowser } from "@/shared/components/folder-browser"
 import { PreviewSlider } from "@/features/options/preview-slider"
@@ -180,6 +181,7 @@ export function Options() {
               <section className="space-y-3">
                 <h2 className="display text-xl font-bold">Video speed</h2>
                 <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
+                {videos[0] && <SpeedCheck file={videos[0].path} name={videos[0].name} disabled={!ff?.path} />}
                 <h3 className="pt-2 font-semibold">Save videos as</h3>
                 <ChoiceCards options={VCODECS} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
                 {ff && !ff.path && (

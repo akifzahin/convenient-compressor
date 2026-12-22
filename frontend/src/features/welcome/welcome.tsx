@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Eye, Images, Lock, ShieldCheck } from "lucide-react"
+import { ArrowRight, Eye, Images, Lock, ShieldCheck } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { api, type RunInfo, type SavedSettings } from "@/shared/lib/api"
 import { scanAndRoute } from "@/features/select/scan"
@@ -82,8 +82,13 @@ export function Welcome() {
           <p className="mt-6 max-w-md text-lg text-muted-foreground">
             Screenshots, phone photos and videos shrink a lot with no visible loss. Everything runs on your own computer.
           </p>
-          <Button size="lg" className="mt-9 px-9" onClick={() => patch({ step: "select" })}>
+          <Button
+            size="lg"
+            className="group mt-9 h-14 gap-3 rounded-xl px-10 text-lg font-semibold shadow-lg shadow-primary/30"
+            onClick={() => patch({ step: "select" })}
+          >
             Start
+            <ArrowRight className="size-5 transition-transform group-hover:translate-x-1" />
           </Button>
 
           {run && (

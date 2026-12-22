@@ -10,10 +10,16 @@ const num = (v: string | undefined) => Number(v) || 0
 export function History() {
   const { returnTo, patch } = useApp()
   const [rows, setRows] = useState<HistoryRow[] | null>(null)
+  const [msg, setMsg] = useState("")
 
   useEffect(() => {
     void api<{ rows: HistoryRow[] }>("/api/history").then((r) => setRows(r.rows))
   }, [])
+
+  const openFolder = async (which: "/api/openreports" | "/api/openlogs") => {
+    const r = await api<{ path?: string }>(which)
+    if (r.path && !navigator.userAgent.includes("Windows")) setMsg("Folder: " + r.path)
+  }
 
   const saved = (rows ?? []).reduce((s, r) => s + num(r.saved_bytes), 0)
   const files = (rows ?? []).reduce((s, r) => s + num(r.files_compressed), 0)
@@ -56,10 +62,17 @@ export function History() {
           </div>
         </>
       )}
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap items-center gap-2">
         <Button variant="ghost" onClick={() => patch({ step: returnTo })}>
           Back
         </Button>
+        <Button variant="outline" onClick={() => void openFolder("/api/openreports")}>
+          Open the reports folder
+        </Button>
+        <Button variant="outline" onClick={() => void openFolder("/api/openlogs")}>
+          Open the log folder
+        </Button>
+        {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
       </div>
     </div>
   )
