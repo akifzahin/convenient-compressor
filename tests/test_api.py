@@ -1,0 +1,69 @@
+﻿"""Tests that talk to the real HTTP server (token, scan, folders, settings, history)."""
+import os
+import urllib.error
+
+import pytest
+
+
+def test_ping_works_with_token(api):
+    assert api("/api/ping")
+
+
+def test_wrong_token_is_forbidden(api):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api("/api/ping", token="nope")
+    assert e.value.code == 403
+
+
+def test_missing_token_is_forbidden(api):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api("/api/ping", token=None)
+    assert e.value.code == 403
+
+
+def test_foreign_host_header_is_forbidden(api):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        api("/api/ping", host="evil.example.com")
+    assert e.value.code == 403
+
+
+def test_scan_finds_images_with_mtime(api, photos):
+    r = api("/api/scan", {"kind": "image", "folders": [photos], "recursive": True})
+    assert len(r["items"]) == 4
+    assert all("mtime" in i for i in r["items"])
+
+
+def test_scan_finds_video(api, video_dir):
+    r = api("/api/scan", {"kind": "video", "folders": [video_dir], "recursive": True})
+    assert len(r["items"]) == 1
+
+
+def test_scan_ignores_unrelated_files(api, tmp_path):
+    (tmp_path / "notes.txt").write_text("hi")
+    r = api("/api/scan", {"kind": "image", "folders": [str(tmp_path)], "recursive": True})
+    assert r["items"] == []
+
+
+def test_listdir_counts_media(api, photos):
+    d = api("/api/listdir", {"path": photos})
+    assert d["media"] == 4 and d["parent"]
+
+
+def test_listdir_roots(api):
+    d = api("/api/listdir", {"path": ""})
+    assert len(d["dirs"]) > 0 and d["parent"] is None
+
+
+def test_listdir_error(api):
+    assert "error" in api("/api/listdir", {"path": os.path.join("no", "such", "folder")})
+
+
+def test_settings_whitelist(api):
+    r = api("/api/settings", {"set": {"outdir": "/x", "protect": False, "evil": 1}})
+    assert r["settings"] == {"outdir": "/x", "protect": False}
+    assert api("/api/settings", {})["settings"] == {"outdir": "/x", "protect": False}
+
+
+def test_history_starts_empty(api):
+    h = api("/api/history", {})
+    assert h["rows"] == []

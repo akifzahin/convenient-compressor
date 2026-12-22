@@ -1,0 +1,64 @@
+﻿"""End-to-end: real files are compressed by the real engine."""
+import os
+
+import convenient_compressor as S
+from conftest import start_and_wait
+
+
+def _ids(api, kind, folder):
+    return [i["id"] for i in api("/api/scan", {"kind": kind, "folders": [folder], "recursive": True})["items"]]
+
+
+def test_default_webp_run(api, wait_idle, photos):
+    s = start_and_wait(api, wait_idle, _ids(api, "image", photos))
+    outs = [x.get("new_path") or "" for x in s["results"]]
+    assert sum(o.endswith(".webp") for o in outs) == 4  # WebP keeps transparency, so alpha.png is converted too
+
+
+def test_jpeg_output_named_small_jpg(api, wait_idle, photos):
+    s = start_and_wait(api, wait_idle, _ids(api, "image", photos), {"imgfmt": "jpeg"})
+    res = {x["name"]: x for x in s["results"]}
+    for n in range(3):
+        assert os.path.basename(res["p%d.png" % n]["new_path"]) == "p%d_small.jpg" % n
+
+
+def test_alpha_png_is_skipped_for_jpeg(api, wait_idle, photos):
+    s = start_and_wait(api, wait_idle, _ids(api, "image", photos), {"imgfmt": "jpeg"})
+    res = {x["name"]: x for x in s["results"]}
+    assert res["alpha.png"]["status"] == "skipped"
+
+
+def test_rescan_ignores_our_own_jpeg_outputs(api, wait_idle, photos):
+    start_and_wait(api, wait_idle, _ids(api, "image", photos), {"imgfmt": "jpeg"})
+    assert len(_ids(api, "image", photos)) == 4
+
+
+def test_second_run_skips_finished_files(api, wait_idle, photos):
+    ids = _ids(api, "image", photos)
+    start_and_wait(api, wait_idle, ids, {"imgfmt": "jpeg"})
+    s = start_and_wait(api, wait_idle, _ids(api, "image", photos), {"imgfmt": "jpeg"})
+    assert sum(x.get("msg") == "already compressed earlier" for x in s["results"]) == 3
+
+
+def test_run_writes_history(api, wait_idle, photos):
+    start_and_wait(api, wait_idle, _ids(api, "image", photos))
+    assert api("/api/history", {})["rows"]
+
+
+def test_video_h264_suffix(api, wait_idle, video_dir):
+    ids = _ids(api, "video", video_dir)
+    s = start_and_wait(api, wait_idle, ids, {"vcodec": "h264", "vmode": "cpu", "protect": True})
+    r = {x["name"]: x for x in s["results"]}["v.mp4"]
+    assert r["status"] in ("ok", "kept")
+    if r["status"] == "ok":
+        assert r["new_path"].endswith("_480p_h264.mp4")
+
+
+def test_video_rescan_ignores_output(api, wait_idle, video_dir):
+    start_and_wait(api, wait_idle, _ids(api, "video", video_dir), {"vcodec": "h264", "vmode": "cpu"})
+    assert len(_ids(api, "video", video_dir)) == 1
+
+
+def test_probe_reads_mp4_header(video_dir):
+    info = S.probe_video(os.path.join(video_dir, "v.mp4"))
+    assert (info["w"], info["h"], info["c"]) == (1280, 720, "H.264")
