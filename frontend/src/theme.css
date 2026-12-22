@@ -1,0 +1,56 @@
+/* Convenient Compressor: deep purple theme. Loaded after index.css, so these values win. */
+:root {
+  --radius: 0.75rem;
+  --background: #f6f2fc;
+  --foreground: #1d1030;
+  --card: #ffffff;
+  --card-foreground: #1d1030;
+  --popover: #ffffff;
+  --popover-foreground: #1d1030;
+  --primary: #4c1d95;
+  --primary-foreground: #ffffff;
+  --secondary: #efe8fb;
+  --secondary-foreground: #1d1030;
+  --muted: #efe8fb;
+  --muted-foreground: #6b5b86;
+  --accent: #e4d8f7;
+  --accent-foreground: #1d1030;
+  --destructive: #be123c;
+  --border: #ddd0f2;
+  --input: #ddd0f2;
+  --ring: #7c3aed;
+  --success: #15803d;
+  --warning-bg: #fbf1d9;
+}
+
+.dark {
+  --background: #120a1f;
+  --foreground: #f1ebfa;
+  --card: #1c1030;
+  --card-foreground: #f1ebfa;
+  --popover: #1c1030;
+  --popover-foreground: #f1ebfa;
+  --primary: #8b5cf6;
+  --primary-foreground: #ffffff;
+  --secondary: #271845;
+  --secondary-foreground: #f1ebfa;
+  --muted: #271845;
+  --muted-foreground: #a99bc4;
+  --accent: #2a1a4d;
+  --accent-foreground: #f1ebfa;
+  --destructive: #fb7185;
+  --border: #3a2760;
+  --input: #3a2760;
+  --ring: #a78bfa;
+  --success: #4ade80;
+  --warning-bg: #2e2410;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, sans-serif;
+}
+
+/* Display type for headlines and big numbers */
+.display {
+  font-family: "Bricolage Grotesque Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}

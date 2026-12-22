@@ -1,0 +1,14 @@
+﻿node_modules/
+dist/
+__pycache__/
+*.pyc
+squeezer.db*
+settings.json
+ffmpeg_path.txt
+logs/
+reports/
+bench_*/
+ffmpeg/
+.heic_tried
+*.part
+.env
