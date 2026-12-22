@@ -9,6 +9,11 @@ import urllib.request
 
 import pytest
 
+import tempfile
+
+# the program must not touch your real data folder while testing
+os.environ["CC_DATA_DIR"] = tempfile.mkdtemp(prefix="cc_test_data_")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)  # so "import compressor" finds the package next to this tests folder
 

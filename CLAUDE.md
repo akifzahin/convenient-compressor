@@ -7,11 +7,13 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 - Dev (both servers): double-click `dev.bat`, or run `py convenient_compressor.py` with env `CC_DEV=1` (port 8765, token "dev") and `npm run dev` in `frontend/` (port 5173, proxies /api).
 - Restart the Python process after any backend change. Vite reloads the frontend by itself.
 - Check the frontend: `cd frontend && npm run build` (runs `tsc -b` then `vite build`). It must pass before committing.
-- Check the backend: `py convenient_compressor.py --selftest` (waits for Enter), plus `py -m py_compile convenient_compressor.py`.
+- Check the backend: `py -m pytest` (about 30 s). It must pass before committing.
 - Production: the backend serves `frontend/dist` and injects the per-run token. Without a build it falls back to the old classic UI at `/classic`.
 
 ## Layout
-- `convenient_compressor.py`: whole backend (server, scan, Pillow images, FFmpeg video engine, SQLite resume DB, protection of Ultra HDR/Motion Photo). To be split into a package later.
+- `convenient_compressor.py`: tiny start-up file (folder pickers, --selftest, calls main).
+- `compressor/`: the backend, one module per job: core (config, shared state), state (logging + SQLite), probe, ffmpeg, images, reports, delete, estimate, debug, bench, dups, profiles, desktop, selftest, server (HTTP API + main), classic_ui. Imports only go downwards, never in a circle.
+- `tests/`: pytest tests that run the real server and engine against a temp data folder.
 - `frontend/src/app`: entry (`main.tsx`), `App.tsx` step router, `shell.tsx`, global CSS/theme.
 - `frontend/src/features/<name>`: one folder per screen (welcome, select, setup, report, options, progress, results, history, speed, settings) with feature-only components.
 - `frontend/src/shared`: `ui/` (shadcn), `components/`, `hooks/`, `lib/` (api client, zustand store, formatters).
@@ -22,9 +24,10 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 - Never delete or overwrite a user's original file without the explicit delete step. Outputs are new files with suffixes (`_small.jpg`, `.webp`, `_480p`, ...).
 - Files already compressed (matching suffix) are skipped. Ultra HDR / Motion Photo / HDR files are protected unless the user opts out.
 - Backend binds to 127.0.0.1 only, checks Host and the `X-Token` header, and exits when the browser stops pinging.
-- Runtime data (`squeezer.db*`, `logs/`, `reports/`, `settings.json`, `ffmpeg/`) is git-ignored. Never commit it.
+- Runtime data (database, settings, logs, reports, downloaded FFmpeg) lives in %LOCALAPPDATA%\ConvenientCompressor (override with CC_DATA_DIR), not in the repo.
 - Do not commit binaries, secrets or `.env`.
 
 ## Working rules
 - Small steps, one at a time. Keep copy-pastable, complete code.
 - Never force-push. The owner runs `git push`.
+

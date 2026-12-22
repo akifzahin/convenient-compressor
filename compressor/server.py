@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .classic_ui import PAGE
 from urllib.parse import parse_qs, unquote, urlparse
 from .bench import BENCH, bench_pick, bench_run
-from .core import APP_DIR, BASE_DIR, DEFAULT_PROFILES, ENC_METHOD, EXTS, HB_CUSTOM, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, REPORT_DIR, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
+from .core import APP_DIR, BASE_DIR, DATA_DIR, DEFAULT_PROFILES, ENC_METHOD, EXTS, HB_CUSTOM, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, REPORT_DIR, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
 from .debug import debug_info
 from .delete import delete_originals
 from .desktop import open_ui, run_picker
@@ -114,7 +114,7 @@ def list_dir(p):
     return {"path": p, "parent": "" if par == p else par, "dirs": dirs, "media": media}
 
 
-SETTINGS_PATH = os.path.join(APP_DIR, "settings.json")
+SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vsize": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool}
 
 
@@ -321,6 +321,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self._host_ok() or self.headers.get("X-Token") != self.token:
+            try:  # read the body first: closing with unread data makes Windows reset the connection before the 403 arrives
+                self.rfile.read(min(int(self.headers.get("Content-Length", "0")), 1 << 20))
+            except Exception:
+                pass
             return self._json({"error": "forbidden"}, 403)
         LAST_SEEN[0] = time.time()
         try:

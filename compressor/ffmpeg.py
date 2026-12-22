@@ -5,7 +5,7 @@ import re
 import shutil
 import subprocess
 import threading
-from .core import APP_DIR, APP_TITLE, Cancelled, GPU_Q, LOG, OPT
+from .core import APP_DIR, APP_TITLE, DATA_DIR, Cancelled, GPU_Q, LOG, OPT
 
 
 FF_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
@@ -23,7 +23,7 @@ FF_PRESETS = {
 _AUDIO_TROUBLE = re.compile(r"(?i)(container|write header|tag|aac|opus|pcm|ac-?3|dts|flac|vorbis|mp3|audio)")
 
 FF_CUSTOM = [None]  # None = not loaded yet; '' = none chosen
-FF_PATH_FILE = os.path.join(APP_DIR, "ffmpeg_path.txt")
+FF_PATH_FILE = os.path.join(DATA_DIR, "ffmpeg_path.txt")
 
 
 def ff_custom():
@@ -60,7 +60,7 @@ def ff_set_custom(p):
 
 def find_ffmpeg():
     exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
-    cands = [ff_custom(), os.path.join(APP_DIR, exe), os.path.join(APP_DIR, "ffmpeg", exe), os.path.join(APP_DIR, "ffmpeg", "bin", exe)]
+    cands = [ff_custom(), os.path.join(DATA_DIR, "ffmpeg", exe), os.path.join(APP_DIR, exe), os.path.join(APP_DIR, "ffmpeg", exe), os.path.join(APP_DIR, "ffmpeg", "bin", exe)]
     w = shutil.which("ffmpeg")
     if w:
         cands.append(w)
@@ -246,7 +246,7 @@ def install_ffmpeg(log=print, prog=None):
         if h.hexdigest() != want:
             raise RuntimeError("the download did not match its checksum, so it was not installed")
         log("Unpacking...")
-        dest = os.path.join(APP_DIR, "ffmpeg")
+        dest = os.path.join(DATA_DIR, "ffmpeg")
         os.makedirs(dest, exist_ok=True)
         with zipfile.ZipFile(tmpzip) as z:
             for exe in ("ffmpeg.exe", "ffprobe.exe"):

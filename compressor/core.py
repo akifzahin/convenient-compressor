@@ -14,6 +14,16 @@ FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # split: project folder, one level above this package
 ENTRY_SCRIPT = os.path.join(APP_DIR, "convenient_compressor.py")  # split: the start-up file
 APP_TITLE = "Convenient Compressor"
+
+# Where the program keeps its own files (database, settings, logs, reports, downloaded FFmpeg).
+# Separate from the code folder so the project stays clean and the .exe can live anywhere.
+DATA_DIR = os.environ.get("CC_DATA_DIR") or (
+    os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ConvenientCompressor") if os.name == "nt"
+    else os.path.join(os.path.expanduser("~"), ".local", "share", "ConvenientCompressor"))
+try:
+    os.makedirs(DATA_DIR, exist_ok=True)
+except OSError:
+    DATA_DIR = APP_DIR  # cannot create it: fall back to the old place next to the program
 if sys.stdout is None:  # a windowed .exe has no console: give print() somewhere harmless to go
     sys.stdout = open(os.devnull, "w")
 if sys.stderr is None:
@@ -99,7 +109,7 @@ ENC_METHOD = [5]  # WebP encoder effort for real runs (0 fastest .. 6 smallest)
 GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}  # NVENC quality fallback values
 # choices from the Options box (set by /api/start for each run)
 OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc"}
-BASE_DIR0 = APP_DIR
+BASE_DIR0 = DATA_DIR
 PROFILES_PATH = os.path.join(BASE_DIR0, "profiles.json")
 _EMPTY_SRC = {"folders": [], "files": [], "rec": True, "label": ""}
 DEFAULT_PROFILES = {
@@ -108,7 +118,7 @@ DEFAULT_PROFILES = {
     "Phone photos": {"preset": "balanced", "opts": {"protect": True, "min_img_kb": 300, "meta": "keep"}, "image": dict(_EMPTY_SRC)},
     "Phone videos": {"vpreset": "balanced", "opts": {"protect": True, "gpu": True, "min_vmbps": 6}, "video": dict(_EMPTY_SRC)},
 }
-REPORT_DIR = os.path.join(APP_DIR, "reports")
+REPORT_DIR = os.path.join(DATA_DIR, "reports")
 RUNS = {}  # run id -> metadata for the report
 RUN_ID = [0]
 HB_CUSTOM = [""]
@@ -159,6 +169,6 @@ def same_picture(thumb_a, path_b):
         return False
 
 
-BASE_DIR = APP_DIR
+BASE_DIR = DATA_DIR
 
 LOG = logging.getLogger("squeezer")
