@@ -1,10 +1,11 @@
-import type { ReactNode } from "react"
-import { History, Moon, Sun } from "lucide-react"
-import { Button } from "@/shared/ui/button"
-import { useApp, type Step } from "@/shared/lib/store"
-import { useTheme } from "@/shared/hooks/use-theme"
-import { cn } from "@/shared/lib/utils"
-import logo from "@/shared/assets/logo.png"
+import { useState, type ReactNode } from "react";
+import { Moon, Sun } from "lucide-react";
+import { Button } from "@/shared/ui/button";
+import { ConfirmDialog } from "@/shared/components/confirm-dialog";
+import { useApp, type Step } from "@/shared/lib/store";
+import { useTheme } from "@/shared/hooks/use-theme";
+import { cn } from "@/shared/lib/utils";
+import logo from "@/shared/assets/logo.png";
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "select", label: "Select" },
@@ -12,34 +13,58 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "options", label: "Options" },
   { id: "progress", label: "Compress" },
   { id: "results", label: "Done" },
-]
+];
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { step, patch } = useApp()
-  const inRun = step === "progress"
-  const { theme, toggle } = useTheme()
-  const current = STEPS.findIndex((s) => s.id === step)
+  const { step, folders, files, patch } = useApp();
+  const [askHome, setAskHome] = useState(false);
+  const { theme, toggle } = useTheme();
+  const current = STEPS.findIndex((s) => s.id === step);
 
-  const openHistory = () => patch({ returnTo: step === "history" ? useApp.getState().returnTo : step, step: "history" })
+  // The title is a way back to the start, except on the start page itself and while a run is going.
+  const canGoHome = step !== "welcome" && step !== "progress";
+  // Only ask when chosen files would be thrown away.
+  const needsConfirm =
+    (folders.length > 0 || files.length > 0) && step !== "results";
+
+  const goHome = () => {
+    setAskHome(false);
+    useApp.getState().reset();
+    patch({ step: "welcome" });
+  };
+
+  const brand = (
+    <>
+      <img src={logo} alt="" className="size-11 rounded-xl object-contain" />
+      Convenient Compressor
+    </>
+  );
 
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-5 pb-16">
-      <header className="flex items-center gap-1 py-5">
-        <div className="display flex flex-1 items-center gap-2.5 text-lg font-bold tracking-tight">
-          <img src={logo} alt="" className="size-8 rounded-lg object-contain" />
-          Convenient Compressor
-        </div>
-        {!inRun && (
-          <Button variant="ghost" size="sm" className="size-9 px-0" title="History" aria-label="History" onClick={openHistory}>
-            <History />
-          </Button>
+      <header className="flex items-center gap-1 pt-10 pb-5">
+        {canGoHome ? (
+          <button
+            type="button"
+            title="Back to the start"
+            onClick={() => (needsConfirm ? setAskHome(true) : goHome())}
+            className="display flex flex-1 items-center gap-3 rounded-xl text-left text-2xl font-bold tracking-tight transition-opacity hover:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-3xl"
+          >
+            {brand}
+          </button>
+        ) : (
+          <div className="display flex flex-1 items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
+            {brand}
+          </div>
         )}
         <Button
           variant="ghost"
           size="sm"
           className="size-9 px-0"
           title={theme === "dark" ? "Light mode" : "Dark mode"}
-          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          aria-label={
+            theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+          }
           onClick={toggle}
         >
           {theme === "dark" ? <Sun /> : <Moon />}
@@ -68,6 +93,17 @@ export function Shell({ children }: { children: ReactNode }) {
       <main key={step} className="page-in">
         {children}
       </main>
+
+      {askHome && (
+        <ConfirmDialog
+          title="Go back to the start?"
+          body="The files you picked will be cleared. Your format and quality choices are kept."
+          confirmLabel="Go to the start"
+          cancelLabel="Stay here"
+          onConfirm={goHome}
+          onCancel={() => setAskHome(false)}
+        />
+      )}
     </div>
-  )
+  );
 }

@@ -1,6 +1,5 @@
 import { useEffect } from "react"
 import { Shell } from "@/app/shell"
-import { History } from "@/features/history/history"
 import { Options } from "@/features/options/options"
 import { ProgressScreen } from "@/features/progress/progress"
 import { Results } from "@/features/results/results"
@@ -33,7 +32,6 @@ export default function App() {
       {step === "options" && <Options />}
       {step === "progress" && <ProgressScreen />}
       {step === "results" && <Results />}
-      {step === "history" && <History />}
     </Shell>
   )
 }

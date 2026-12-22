@@ -9,7 +9,6 @@ export type Step =
   | "options"
   | "progress"
   | "results"
-  | "history"
 export type Preset = "balanced" | "max" | "high" | "archive"
 export type VSize = "gameplay" | "balanced" | "high" | "keep4k"
 export type VSpeed = "gpu" | "cpu" | "slow"
