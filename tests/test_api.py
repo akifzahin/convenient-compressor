@@ -67,3 +67,11 @@ def test_settings_whitelist(api):
 def test_history_starts_empty(api):
     h = api("/api/history", {})
     assert h["rows"] == []
+
+
+def test_listdir_returns_media_files(api, photos):
+    d = api("/api/listdir", {"path": photos})
+    names = [f["name"] for f in d["files"]]
+    assert len(d["files"]) == d["media"] == 4 and d["more"] == 0
+    assert all(f["kind"] in ("image", "video") and f["size"] > 0 and os.path.isfile(f["path"]) for f in d["files"])
+    assert names == sorted(names, key=str.lower)

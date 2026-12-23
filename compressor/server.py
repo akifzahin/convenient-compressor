@@ -96,7 +96,7 @@ def list_dir(p):
     p = os.path.abspath(p)
     if not os.path.isdir(p):
         raise ValueError("That folder doesn't exist.")
-    dirs, media = [], 0
+    dirs, media, files = [], 0, []
     try:
         for e in sorted(os.scandir(p), key=lambda e: e.name.lower()):
             if e.name.startswith(".") or e.name.lower() in SKIP_DIRS:
@@ -104,14 +104,18 @@ def list_dir(p):
             try:
                 if e.is_dir():
                     dirs.append({"name": e.name, "path": e.path})
-                elif os.path.splitext(e.name)[1].lower() in (EXTS | VIDEO_EXTS):
-                    media += 1
+                else:
+                    ext = os.path.splitext(e.name)[1].lower()
+                    if ext in EXTS or ext in VIDEO_EXTS:
+                        media += 1
+                        if len(files) < 500:
+                            files.append({"name": e.name, "path": e.path, "size": e.stat().st_size, "kind": "video" if ext in VIDEO_EXTS else "image"})
             except OSError:
                 pass
     except OSError as ex:
         raise ValueError("Can't open that folder: %s" % ex)
     par = os.path.dirname(p)
-    return {"path": p, "parent": "" if par == p else par, "dirs": dirs, "media": media}
+    return {"path": p, "parent": "" if par == p else par, "dirs": dirs, "media": media, "files": files, "more": max(0, media - len(files))}
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")

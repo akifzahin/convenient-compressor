@@ -131,6 +131,8 @@ export interface DirList {
   parent: string | null
   dirs: { name: string; path: string }[]
   media: number
+  files?: { name: string; path: string; size: number; kind: Kind }[]
+  more?: number
 }
 
 export async function api<T = Record<string, unknown>>(path: string, body: object = {}): Promise<T> {
