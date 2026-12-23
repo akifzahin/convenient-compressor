@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { FileVideo, Folder, FolderOpen, Image as ImageIcon, X, type LucideIcon } from "lucide-react"
 import { Button } from "@/shared/ui/button"
+import { ContinueButton } from "@/shared/components/continue-button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Input } from "@/shared/ui/input"
 import { FolderBrowser } from "@/shared/components/folder-browser"
@@ -121,9 +122,7 @@ export function Select() {
         ) : (
           <span className="text-sm text-muted-foreground">{count ? "" : "Add something to continue."}</span>
         )}
-        <Button size="lg" disabled={empty || busy} onClick={next}>
-          Continue
-        </Button>
+        <ContinueButton disabled={empty || busy} onClick={next} />
       </div>
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
 

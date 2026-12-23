@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { BackButton } from "@/shared/components/back-button"
+import { ContinueButton } from "@/shared/components/continue-button"
 import { ChartCard, toRow, type Row } from "@/features/report/chart-card"
 import { Hero } from "@/shared/components/hero"
 import { api, sleep, type Item } from "@/shared/lib/api"
@@ -193,9 +194,7 @@ export function Report() {
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
         <BackButton onClick={() => patch({ step: "select" })} />
         <div className="flex gap-2">
-          <Button size="lg" onClick={() => patch({ step: "options" })}>
-            Continue
-          </Button>
+          <ContinueButton onClick={() => patch({ step: "options" })} />
         </div>
       </div>
     </div>
