@@ -33,3 +33,13 @@ def test_dup_delete_permanent_removes_the_copy_and_keeps_one(tmp_path):
     assert res[0]["ok"] and not b.exists() and a.exists()
     res = dups.dup_delete([[0, 0]], permanent=True)
     assert not res[0]["ok"] and a.exists()
+
+
+def test_dup_open_only_opens_files_from_the_scan(tmp_path):
+    from compressor import dups
+
+    dups.DUP["groups"] = [{"id": 0, "size": 1, "files": [{"p": str(tmp_path / "missing.bin"), "ns": 1}, {"p": "x", "ns": 1, "gone": True}]}]
+    assert dups.dup_open(5, 0) == "unknown file"
+    assert dups.dup_open(0, 7) == "unknown file"
+    assert "no longer" in dups.dup_open(0, 0)
+    assert "no longer" in dups.dup_open(0, 1)

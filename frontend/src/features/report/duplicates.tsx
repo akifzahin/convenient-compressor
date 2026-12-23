@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CheckCircle2, Copy, Loader2 } from "lucide-react"
+import { CheckCircle2, Copy, Eye, Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { api, sleep } from "@/shared/lib/api"
@@ -230,6 +230,12 @@ export function Duplicates({
     )
   }
 
+  // Opens the file in your usual app (photo viewer, video player) so you can see which copy is which.
+  const view = async (group: number, idx: number) => {
+    const r = await api<{ error?: string }>("/api/dopen", { group, idx })
+    if (r.error) setNote("Could not open it: " + r.error)
+  }
+
   const bar = (
     <ActionBar
       selected={selected}
@@ -305,7 +311,7 @@ export function Duplicates({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted-foreground">In every set, keep the</span>
+            <span className="font-semibold">Smart select</span>
             {(["oldest", "newest"] as Keep[]).map((k) => (
               <button
                 key={k}
@@ -317,7 +323,7 @@ export function Duplicates({
                   keep === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
                 )}
               >
-                {k} copy
+                Keep the {k}
               </button>
             ))}
           </div>
@@ -357,6 +363,20 @@ export function Duplicates({
                           <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
                             {new Date(f.ns / 1e6).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}
                           </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 shrink-0 gap-1.5 px-2"
+                            title="Open this file"
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              void view(g.id, i)
+                            }}
+                          >
+                            <Eye className="size-4" />
+                            View
+                          </Button>
                           <span
                             className={cn(
                               "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium",
@@ -374,7 +394,6 @@ export function Duplicates({
               {state.more > 0 && (
                 <p className="text-xs text-muted-foreground">Showing the {state.groups.length} biggest sets. Run it again after cleaning to see the rest.</p>
               )}
-              {bar}
             </div>
           )}
         </div>

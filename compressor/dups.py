@@ -1,6 +1,8 @@
 """Exact duplicate finder."""
 import hashlib
 import os
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from .core import Cancelled, LOCK, LOG
@@ -169,3 +171,23 @@ def dup_delete(remove, permanent=False):
                 out.append({"group": gid, "idx": i, "ok": False, "msg": str(e)[:160]})
     LOG.info("duplicates %s: %d ok, %d failed", "deleted" if permanent else "recycled", sum(1 for x in out if x["ok"]), sum(1 for x in out if not x["ok"]))
     return out
+
+
+def dup_open(gid, idx):
+    """Open one file of a duplicate set in the default app. Only files from the last scan can be opened."""
+    try:
+        f = DUP["groups"][int(gid)]["files"][int(idx)]
+    except Exception:  # noqa
+        return "unknown file"
+    if f.get("gone") or not os.path.exists(f["p"]):
+        return "that file is no longer there"
+    try:
+        if os.name == "nt":
+            os.startfile(f["p"])  # noqa
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", f["p"]])
+        else:
+            subprocess.Popen(["xdg-open", f["p"]])
+    except Exception as e:  # noqa
+        return str(e)[:160]
+    return ""
