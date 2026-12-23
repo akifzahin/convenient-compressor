@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/shared/ui/button"
+import { BackButton } from "@/shared/components/back-button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Input } from "@/shared/ui/input"
 import { ChoiceCards, type Opt } from "@/shared/components/choice-cards"
@@ -297,9 +298,7 @@ export function Options() {
                 Start squeezing
               </Button>
               {msg && <p className="text-sm text-destructive">{msg}</p>}
-              <Button variant="ghost" className="w-full" onClick={() => patch({ step: "report" })}>
-                Back
-              </Button>
+              <BackButton className="w-full" onClick={() => patch({ step: "report" })} />
             </div>
             <p className="text-xs text-muted-foreground">A guess from a few samples. Your originals are not touched.</p>
           </div>
