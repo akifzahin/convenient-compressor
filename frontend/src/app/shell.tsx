@@ -4,7 +4,7 @@ import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/components/confirm-dialog";
 import { useApp, type Step } from "@/shared/lib/store";
 import { useTheme } from "@/shared/hooks/use-theme";
-import { cn } from "@/shared/lib/utils";
+import { Stepper } from "@/app/stepper";
 import logo from "@/shared/assets/logo.png";
 
 const STEPS: { id: Step; label: string }[] = [
@@ -71,24 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Button>
       </header>
 
-      {current >= 0 && (
-        <ol className="mb-8 flex text-sm">
-          {STEPS.map((s, i) => (
-            <li
-              key={s.id}
-              className={cn(
-                "flex-1 border-b-2 pb-2.5 font-medium text-muted-foreground",
-                i < current && "border-primary text-primary",
-                i === current && "border-primary font-bold text-foreground",
-                i > current && "border-border",
-              )}
-            >
-              {i < current ? "\u2713 " : ""}
-              {s.label}
-            </li>
-          ))}
-        </ol>
-      )}
+      {current >= 0 && <Stepper steps={STEPS} current={current} />}
 
       <main key={step} className="page-in">
         {children}

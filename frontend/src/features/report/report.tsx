@@ -3,7 +3,11 @@ import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { BackButton } from "@/shared/components/back-button"
 import { ContinueButton } from "@/shared/components/continue-button"
-import { ChartCard, toRow, type Row } from "@/features/report/chart-card"
+import { toRow, type Row } from "@/features/report/rows"
+import { TypeSplit } from "@/features/report/type-split"
+import { SpaceMap } from "@/features/report/space-map"
+import { BigFiles } from "@/features/report/big-files"
+import { TimelineGrid } from "@/features/report/timeline-grid"
 import { Hero } from "@/shared/components/hero"
 import { api, sleep, type Item } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
@@ -120,14 +124,16 @@ export function Report() {
         <Hero bytes={total} label={`across ${all.length} file${all.length === 1 ? "" : "s"}`} />
       </div>
 
-      <div className="mt-10 grid gap-5 md:grid-cols-2">
-        <ChartCard title="Photos and videos" rows={rows.type} orientation="bars" />
-        <ChartCard title="Biggest folders" rows={rows.folder} orientation="bars" />
-        {rows.year.length > 1 && (
-          <div className="md:col-span-2">
-            <ChartCard title="By year" rows={rows.year} orientation="columns" />
-          </div>
-        )}
+      <div className="mt-8">
+        <TypeSplit rows={rows.type} />
+      </div>
+
+      <div className="mt-10 space-y-5">
+        <SpaceMap rows={rows.folder} items={all} />
+        <div className="grid gap-5 md:grid-cols-2">
+          <BigFiles items={all} />
+          <TimelineGrid items={all} />
+        </div>
       </div>
 
       {groups.length > 0 && (
