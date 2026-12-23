@@ -4,7 +4,8 @@ import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/components/confirm-dialog";
 import { useApp, type Step } from "@/shared/lib/store";
 import { useTheme } from "@/shared/hooks/use-theme";
-import { Stepper } from "@/app/stepper";
+import { Stepper } from "@/app/stepper"
+import { BackButton } from "@/shared/components/back-button"
 import logo from "@/shared/assets/logo.png";
 
 const STEPS: { id: Step; label: string }[] = [
@@ -14,6 +15,8 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "progress", label: "Compress" },
   { id: "results", label: "Done" },
 ];
+
+const BACK: Partial<Record<Step, Step>> = { report: "select", options: "report" }
 
 export function Shell({ children }: { children: ReactNode }) {
   const { step, folders, files, patch } = useApp();
@@ -72,6 +75,12 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
 
       {current >= 0 && <Stepper steps={STEPS} current={current} onGo={current <= 2 ? (id) => patch({ step: id }) : undefined} />}
+
+      {BACK[step] && (
+        <div className="mb-5">
+          <BackButton onClick={() => patch({ step: BACK[step] as Step })} />
+        </div>
+      )}
 
       <main key={step} className="page-in">
         {children}

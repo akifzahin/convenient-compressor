@@ -1,6 +1,5 @@
 import { useMemo } from "react"
 import { Button } from "@/shared/ui/button"
-import { BackButton } from "@/shared/components/back-button"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { toRow, type Row } from "@/features/report/rows"
 import { TypeSplit } from "@/features/report/type-split"
@@ -137,8 +136,7 @@ export function Report() {
         <Duplicates folders={folders} recursive={recursive} onRemoved={dropPaths} />
       </div>
 
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
-        <BackButton onClick={() => patch({ step: "select" })} />
+      <div className="mt-10 flex flex-wrap items-center justify-end gap-3">
         <div className="flex gap-2">
           <ContinueButton onClick={() => patch({ step: "options" })} />
         </div>

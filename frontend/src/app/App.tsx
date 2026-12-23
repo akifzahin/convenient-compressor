@@ -1,5 +1,6 @@
 import { useEffect } from "react"
 import { Shell } from "@/app/shell"
+import { useRoutes } from "@/app/routes"
 import { Options } from "@/features/options/options"
 import { ProgressScreen } from "@/features/progress/progress"
 import { Results } from "@/features/results/results"
@@ -12,6 +13,7 @@ import { useApp } from "@/shared/lib/store"
 
 export default function App() {
   const { step } = useApp()
+  useRoutes()
 
   // The Python program closes itself a few minutes after the last tab is closed (it stops hearing these pings).
   useEffect(() => {

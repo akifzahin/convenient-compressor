@@ -109,3 +109,32 @@ export const useApp = create<AppState>()((set) => ({
       outDirUsed: "",
     }),
 }))
+
+// Keeps your place and your picks when the page is reloaded. It lives in this browser tab only.
+const SAVE_KEY = "cc-state-v1"
+const SAVED = [
+  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "items", "allItems", "scope",
+  "preset", "vsize", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "results",
+  "since", "total", "startedAt", "outDirUsed",
+] as const
+
+try {
+  const raw = sessionStorage.getItem(SAVE_KEY)
+  if (raw) useApp.setState(JSON.parse(raw) as never)
+} catch {
+  // A broken or blocked store just means a fresh start.
+}
+
+let saveTimer = 0
+useApp.subscribe((state) => {
+  window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => {
+    try {
+      const out: Record<string, unknown> = {}
+      for (const k of SAVED) out[k] = state[k]
+      sessionStorage.setItem(SAVE_KEY, JSON.stringify(out))
+    } catch {
+      // Too big or blocked: skip saving.
+    }
+  }, 300)
+})
