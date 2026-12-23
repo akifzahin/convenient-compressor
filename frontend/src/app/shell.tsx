@@ -71,7 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Button>
       </header>
 
-      {current >= 0 && <Stepper steps={STEPS} current={current} />}
+      {current >= 0 && <Stepper steps={STEPS} current={current} onGo={current <= 2 ? (id) => patch({ step: id }) : undefined} />}
 
       <main key={step} className="page-in">
         {children}

@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react"
-import { Loader2 } from "lucide-react"
+import { useMemo } from "react"
 import { Button } from "@/shared/ui/button"
 import { BackButton } from "@/shared/components/back-button"
 import { ContinueButton } from "@/shared/components/continue-button"
@@ -8,8 +7,9 @@ import { TypeSplit } from "@/features/report/type-split"
 import { SpaceMap } from "@/features/report/space-map"
 import { BigFiles } from "@/features/report/big-files"
 import { TimelineGrid } from "@/features/report/timeline-grid"
+import { Duplicates } from "@/features/report/duplicates"
 import { Hero } from "@/shared/components/hero"
-import { api, sleep, type Item } from "@/shared/lib/api"
+import type { Item } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
 
@@ -61,14 +61,11 @@ function buildGroups(list: Item[]): Group[] {
   return defs.filter((g) => g.items.length > 0 && g.items.length < list.length)
 }
 
-type DupState = { phase: "idle" } | { phase: "busy"; text: string } | { phase: "done"; groups: number; wasted: number } | { phase: "error"; text: string }
-
 export function Report() {
   const { allItems, items, scope, folders, recursive, patch } = useApp()
   const all = useMemo(() => Object.values(allItems), [allItems])
   const rows = useMemo(() => buildRows(all), [all])
   const groups = useMemo(() => buildGroups(all), [all])
-  const [dup, setDup] = useState<DupState>({ phase: "idle" })
   const total = sum(all)
 
   const only = (g: Group) => {
@@ -77,44 +74,14 @@ export function Report() {
     patch({ items: subset, scope: g.title })
   }
 
-  const findDuplicates = async () => {
-    setDup({ phase: "busy", text: "Listing files..." })
-    const r = await api<{ error?: string }>("/api/rscan", { folders, recursive, outdir: "" })
-    if (r.error) {
-      setDup({ phase: "error", text: r.error })
-      return
-    }
-    for (;;) {
-      await sleep(700)
-      const s = await api<{ state: string; phase: string; error: string }>("/api/rstatus")
-      if (s.state === "done") break
-      if (s.state === "error" || s.error) {
-        setDup({ phase: "error", text: s.error || "The scan failed." })
-        return
-      }
-      setDup({ phase: "busy", text: s.phase || "Looking..." })
-    }
-    const d = await api<{ error?: string }>("/api/dscan")
-    if (d.error) {
-      setDup({ phase: "error", text: d.error })
-      return
-    }
-    for (;;) {
-      await sleep(800)
-      const s = await api<{ state: string; phase: string; error: string; ngroups: number; wasted: number }>("/api/dstatus")
-      if (s.state === "done") {
-        setDup({ phase: "done", groups: s.ngroups, wasted: s.wasted })
-        return
-      }
-      if (s.state === "error" || s.error) {
-        setDup({ phase: "error", text: s.error || "The check failed." })
-        return
-      }
-      setDup({ phase: "busy", text: s.phase || "Comparing..." })
-    }
+  // Files that were moved to the Recycle Bin must not stay in the list that gets compressed.
+  const dropPaths = (paths: string[]) => {
+    const gone = new Set(paths)
+    const keep = (rec: Record<number, Item>) =>
+      Object.fromEntries(Object.entries(rec).filter(([, v]) => !gone.has(v.path))) as unknown as Record<number, Item>
+    patch({ allItems: keep(allItems), items: keep(items) })
   }
 
-  const classicUrl = import.meta.env.DEV ? "http://127.0.0.1:8765/classic" : "/classic"
   const count = Object.keys(items).length
 
   return (
@@ -166,36 +133,9 @@ export function Report() {
         </section>
       )}
 
-      <section className="mt-10 rounded-2xl border bg-card p-5">
-        <h2 className="display text-xl font-bold">Duplicate files</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Exact copies waste space. This only looks, it never deletes.</p>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {dup.phase === "idle" && (
-            <Button variant="secondary" disabled={folders.length === 0} onClick={() => void findDuplicates()}>
-              Look for duplicates
-            </Button>
-          )}
-          {dup.phase === "busy" && (
-            <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> {dup.text}
-            </span>
-          )}
-          {dup.phase === "done" && (
-            <>
-              <span className="text-sm">
-                {dup.groups === 0 ? "No duplicates found." : `${dup.groups} group${dup.groups === 1 ? "" : "s"} of identical files, about ${fmt(dup.wasted)} wasted.`}
-              </span>
-              {dup.groups > 0 && (
-                <Button variant="outline" size="sm" onClick={() => window.open(classicUrl, "_blank")}>
-                  Review them in the classic view
-                </Button>
-              )}
-            </>
-          )}
-          {dup.phase === "error" && <span className="text-sm text-destructive">{dup.text}</span>}
-          {folders.length === 0 && dup.phase === "idle" && <span className="text-sm text-muted-foreground">Needs a folder, not single files.</span>}
-        </div>
-      </section>
+      <div className="mt-10">
+        <Duplicates folders={folders} recursive={recursive} onRemoved={dropPaths} />
+      </div>
 
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
         <BackButton onClick={() => patch({ step: "select" })} />
