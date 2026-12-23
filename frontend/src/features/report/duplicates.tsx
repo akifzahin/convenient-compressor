@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CheckCircle2, Copy, Eye, Loader2 } from "lucide-react"
+import { CheckCircle2, Copy, Eye, Loader2, Sparkles } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { api, sleep } from "@/shared/lib/api"
@@ -21,7 +21,6 @@ type State =
   | { phase: "busy"; text: string; pct: number }
   | { phase: "done"; groups: DupGroup[]; wasted: number; more: number }
   | { phase: "error"; text: string }
-type Keep = "oldest" | "newest"
 type Ask = "" | "bin" | "forever"
 
 const key = (group: number, index: number) => group + ":" + index
@@ -54,12 +53,12 @@ async function scan(
   }
 }
 
-// Every set keeps one copy (the oldest or the newest); all the others are ticked for removal.
-function defaultPicks(groups: DupGroup[], keep: Keep): Set<string> {
+// Smart select: every set keeps its oldest copy; all the others are ticked for removal.
+function defaultPicks(groups: DupGroup[]): Set<string> {
   const picks = new Set<string>()
   for (const g of groups) {
     const idx = g.files.map((_, i) => i).filter((i) => !g.files[i].gone)
-    const stay = keep === "oldest" ? idx[0] : idx[idx.length - 1]
+    const stay = idx[0]
     for (const i of idx) if (i !== stay) picks.add(key(g.id, i))
   }
   return picks
@@ -131,7 +130,6 @@ export function Duplicates({
 }) {
   const [state, setState] = useState<State>({ phase: "idle" })
   const [open, setOpen] = useState(false)
-  const [keep, setKeep] = useState<Keep>("oldest")
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [ask, setAsk] = useState<Ask>("")
   const [working, setWorking] = useState(false)
@@ -147,14 +145,20 @@ export function Duplicates({
       setState({ phase: "error", text: r })
       return
     }
-    setPicked(defaultPicks(r.groups, keep))
+    setPicked(new Set())
     setState({ phase: "done", groups: r.groups, wasted: r.wasted, more: r.more })
   }
 
-  const chooseKeep = (k: Keep) => {
+  const smartSelect = () => {
     if (state.phase !== "done") return
-    setKeep(k)
-    setPicked(defaultPicks(state.groups, k))
+    const next = defaultPicks(state.groups)
+    setPicked(next)
+    setAsk("")
+    setNote(next.size ? `Picked ${next.size} extra cop${next.size === 1 ? "y" : "ies"}. The oldest of every file stays.` : "Nothing to pick.")
+  }
+
+  const clearSelect = () => {
+    setPicked(new Set())
     setAsk("")
     setNote("")
   }
@@ -310,22 +314,16 @@ export function Duplicates({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold">Smart select</span>
-            {(["oldest", "newest"] as Keep[]).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={keep === k}
-                onClick={() => chooseKeep(k)}
-                className={cn(
-                  "rounded-full border px-3.5 py-1 font-medium transition-colors",
-                  keep === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
-                )}
-              >
-                Keep the {k}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <Button variant="outline" onClick={smartSelect}>
+              <Sparkles className="size-4" /> Smart select
+            </Button>
+            {picked.size > 0 && (
+              <Button variant="ghost" size="sm" onClick={clearSelect}>
+                Clear
+              </Button>
+            )}
+            <span className="text-muted-foreground">Ticks every extra copy and keeps the oldest of each file.</span>
           </div>
 
           {bar}
