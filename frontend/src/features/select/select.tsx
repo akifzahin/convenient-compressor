@@ -1,5 +1,5 @@
-import { useState, type DragEvent } from "react"
-import { FileVideo, Folder, Image as ImageIcon, Upload, X, type LucideIcon } from "lucide-react"
+import { useState } from "react"
+import { FileVideo, Folder, FolderOpen, Image as ImageIcon, X, type LucideIcon } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Input } from "@/shared/ui/input"
@@ -10,12 +10,6 @@ import { useApp } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
 
 const VIDEO_FILE = /\.(mp4|mov|mkv|avi|wmv|m4v|webm|ts|mts|m2ts|flv)$/i
-
-// A browser hides where a dropped file lives. Inside the app window (pywebview) the path is available.
-function droppedPath(f: File): string {
-  const x = f as File & { path?: string; pywebviewFullPath?: string }
-  return x.pywebviewFullPath || x.path || ""
-}
 
 function Row({ icon: Icon, name, meta, onRemove }: { icon: LucideIcon; name: string; meta: string; onRemove: () => void }) {
   return (
@@ -43,31 +37,11 @@ export function Select() {
   const [msg, setMsg] = useState("")
   const [busy, setBusy] = useState(false)
   const [browse, setBrowse] = useState(false)
-  const [over, setOver] = useState(false)
   const count = folders.length + files.length
+  const empty = count === 0
 
   const addFolders = (ps: string[]) => patch({ folders: [...new Set([...folders, ...ps])] })
   const addFiles = (ps: string[]) => patch({ files: [...new Set([...files, ...ps])] })
-
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    setOver(false)
-    const items = Array.from(e.dataTransfer.items as DataTransferItemList)
-    const dirs: string[] = []
-    const fls: string[] = []
-    Array.from(e.dataTransfer.files as FileList).forEach((f, i) => {
-      const path = droppedPath(f)
-      if (!path) return
-      if (items[i]?.webkitGetAsEntry?.()?.isDirectory) dirs.push(path)
-      else fls.push(path)
-    })
-    if (dirs.length + fls.length === 0) {
-      setMsg("Dropping only works in the app window. In the browser, use Browse your computer.")
-      return
-    }
-    setMsg("")
-    patch({ folders: [...new Set([...folders, ...dirs])], files: [...new Set([...files, ...fls])] })
-  }
 
   const next = async () => {
     setBusy(true)
@@ -82,28 +56,20 @@ export function Select() {
       <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">Add your photos and videos</h1>
       <p className="mt-3 mb-6 max-w-xl text-muted-foreground">Pick folders or single files. Nothing is changed yet.</p>
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault()
-          setOver(true)
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false)
-        }}
-        onDrop={onDrop}
-        onClick={(e) => {
-          if (!(e.target as HTMLElement).closest("button,input,a")) setBrowse(true)
-        }}
-        className={cn(
-          "cursor-pointer rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
-          over ? "border-primary bg-primary/10" : "border-border bg-card",
+      <div className={cn("rounded-2xl border bg-card px-6 text-center", empty ? "py-12" : "py-5")}>
+        {empty && (
+          <>
+            <FolderOpen className="mx-auto size-10 text-primary" />
+            <p className="mt-3 text-muted-foreground">Nothing added yet</p>
+          </>
         )}
-      >
-        <Upload className="mx-auto size-10 text-primary" />
-        <h2 className="display mt-3 text-2xl font-bold">Drop photos, videos or folders here</h2>
-        <p className="mt-1 text-muted-foreground">or</p>
-        <Button size="lg" className="mt-4 h-12 rounded-xl px-8 text-base" onClick={() => setBrowse(true)}>
-          Browse your computer
+        <Button
+          size="lg"
+          variant={empty ? "default" : "outline"}
+          className={cn("h-12 rounded-xl px-8 text-base", empty && "mt-5")}
+          onClick={() => setBrowse(true)}
+        >
+          {empty ? "Browse your computer" : "Add more"}
         </Button>
         <div className="mt-4">
           {showPaste ? (
@@ -155,7 +121,7 @@ export function Select() {
         ) : (
           <span className="text-sm text-muted-foreground">{count ? "" : "Add something to continue."}</span>
         )}
-        <Button size="lg" disabled={count === 0 || busy} onClick={next}>
+        <Button size="lg" disabled={empty || busy} onClick={next}>
           Continue
         </Button>
       </div>

@@ -745,7 +745,7 @@ def main():
         print("DEV mode: the interface runs from 'npm run dev' in the frontend folder (it talks to this server on port 8765).")
     else:
         threading.Thread(target=watchdog, daemon=True).start()
-        if WINDOW[0]:  # own window instead of the browser (needs: pip install pywebview). Dropped files then keep their paths.
+        if WINDOW[0]:  # own window instead of the browser (needs: pip install pywebview).
             try:
                 import webview  # noqa
             except Exception as e:  # noqa
