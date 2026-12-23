@@ -19,3 +19,17 @@ def test_defaults_are_sane():
     assert S.OPT["imgfmt"] == "webp" and S.OPT["vcodec"] == "hevc" and S.OPT["protect"] is True
     assert set(S.JPEG_LADDER) == {"max", "balanced", "high", "archive"}
     assert {"gameplay", "balanced", "high", "keep4k"} <= set(S.FF_PRESETS)
+
+
+def test_dup_delete_permanent_removes_the_copy_and_keeps_one(tmp_path):
+    from compressor import dups
+
+    a, b = tmp_path / "a.bin", tmp_path / "b.bin"
+    a.write_bytes(b"x" * 10)
+    b.write_bytes(b"x" * 10)
+    files = [{"p": str(p), "ns": p.stat().st_mtime_ns} for p in (a, b)]
+    dups.DUP["groups"] = [{"id": 0, "size": 10, "files": files}]
+    res = dups.dup_delete([[0, 1]], permanent=True)
+    assert res[0]["ok"] and not b.exists() and a.exists()
+    res = dups.dup_delete([[0, 0]], permanent=True)
+    assert not res[0]["ok"] and a.exists()

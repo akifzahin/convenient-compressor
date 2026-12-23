@@ -19,10 +19,11 @@ interface DupGroup {
 type State =
   | { phase: "idle" }
   | { phase: "busy"; text: string; pct: number }
-  | { phase: "done"; groups: DupGroup[]; wasted: number }
+  | { phase: "done"; groups: DupGroup[]; wasted: number; more: number }
   | { phase: "error"; text: string }
+type Keep = "oldest" | "newest"
+type Ask = "" | "bin" | "forever"
 
-const PAGE = 12
 const key = (group: number, index: number) => group + ":" + index
 const live = (g: DupGroup) => g.files.filter((f) => !f.gone).length
 
@@ -31,7 +32,7 @@ async function scan(
   folders: string[],
   recursive: boolean,
   say: (text: string, pct: number) => void,
-): Promise<{ groups: DupGroup[]; wasted: number } | string> {
+): Promise<{ groups: DupGroup[]; wasted: number; more: number } | string> {
   const r = await api<{ error?: string }>("/api/rscan", { folders, recursive, outdir: "" })
   if (r.error) return r.error
   for (;;) {
@@ -45,26 +46,78 @@ async function scan(
   if (d.error) return d.error
   for (;;) {
     await sleep(800)
-    const s = await api<{ state: string; phase: string; error: string; done: number; total: number; wasted: number; groups: DupGroup[] }>("/api/dstatus")
-    if (s.state === "done") return { groups: s.groups, wasted: s.wasted }
+    const s = await api<{ state: string; phase: string; error: string; done: number; total: number; wasted: number; ngroups: number; groups: DupGroup[] }>("/api/dstatus")
+    if (s.state === "done") return { groups: s.groups, wasted: s.wasted, more: Math.max(0, s.ngroups - s.groups.length) }
     if (s.state === "cancelled") return "The check was cancelled."
     if (s.state === "error" || s.error) return s.error || "The check failed."
     say(s.phase || "Comparing...", s.total ? s.done / s.total : 0)
   }
 }
 
-// By default every copy except the oldest one is ticked for removal.
-function defaultPicks(groups: DupGroup[]): Set<string> {
+// Every set keeps one copy (the oldest or the newest); all the others are ticked for removal.
+function defaultPicks(groups: DupGroup[], keep: Keep): Set<string> {
   const picks = new Set<string>()
   for (const g of groups) {
-    let first = true
-    g.files.forEach((f, i) => {
-      if (f.gone) return
-      if (first) first = false
-      else picks.add(key(g.id, i))
-    })
+    const idx = g.files.map((_, i) => i).filter((i) => !g.files[i].gone)
+    const stay = keep === "oldest" ? idx[0] : idx[idx.length - 1]
+    for (const i of idx) if (i !== stay) picks.add(key(g.id, i))
   }
   return picks
+}
+
+// The bar with the buttons. It is shown above and below the list, so you never have to scroll to find it.
+function ActionBar({
+  selected,
+  freed,
+  ask,
+  working,
+  onAsk,
+  onCancel,
+  onGo,
+}: {
+  selected: number
+  freed: number
+  ask: Ask
+  working: boolean
+  onAsk: (a: Ask) => void
+  onCancel: () => void
+  onGo: () => void
+}) {
+  const none = selected === 0 || working
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4">
+      <div className="text-sm">
+        <span className="font-semibold">
+          {selected} file{selected === 1 ? "" : "s"}
+        </span>{" "}
+        picked, frees {fmt(freed)}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {ask === "" ? (
+          <>
+            <Button variant="outline" disabled={none} onClick={() => onAsk("forever")}>
+              Delete permanently
+            </Button>
+            <Button disabled={none} onClick={() => onAsk("bin")}>
+              {working ? "Working..." : "Move to the Recycle Bin"}
+            </Button>
+          </>
+        ) : (
+          <>
+            <span className="text-sm">
+              {ask === "bin" ? `Move ${selected} to the Recycle Bin?` : `Delete ${selected} for good? This cannot be undone.`}
+            </span>
+            <Button variant="outline" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button size="sm" className={cn(ask === "forever" && "bg-destructive text-white hover:bg-destructive/90")} onClick={onGo}>
+              {ask === "bin" ? "Yes, move them" : "Yes, delete them"}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  )
 }
 
 export function Duplicates({
@@ -78,24 +131,32 @@ export function Duplicates({
 }) {
   const [state, setState] = useState<State>({ phase: "idle" })
   const [open, setOpen] = useState(false)
+  const [keep, setKeep] = useState<Keep>("oldest")
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [shown, setShown] = useState(PAGE)
-  const [confirm, setConfirm] = useState(false)
+  const [ask, setAsk] = useState<Ask>("")
   const [working, setWorking] = useState(false)
   const [note, setNote] = useState("")
 
   const start = async () => {
     setNote("")
     setOpen(false)
+    setAsk("")
     setState({ phase: "busy", text: "Listing files...", pct: 0 })
     const r = await scan(folders, recursive, (text, pct) => setState({ phase: "busy", text, pct }))
     if (typeof r === "string") {
       setState({ phase: "error", text: r })
       return
     }
-    setPicked(defaultPicks(r.groups))
-    setShown(PAGE)
-    setState({ phase: "done", groups: r.groups, wasted: r.wasted })
+    setPicked(defaultPicks(r.groups, keep))
+    setState({ phase: "done", groups: r.groups, wasted: r.wasted, more: r.more })
+  }
+
+  const chooseKeep = (k: Keep) => {
+    if (state.phase !== "done") return
+    setKeep(k)
+    setPicked(defaultPicks(state.groups, k))
+    setAsk("")
+    setNote("")
   }
 
   const groups = state.phase === "done" ? state.groups.filter((g) => live(g) > 1) : []
@@ -121,6 +182,7 @@ export function Duplicates({
       }
     }
     setNote("")
+    setAsk("")
     setPicked((prev) => {
       const next = new Set(prev)
       if (next.has(k)) next.delete(k)
@@ -131,11 +193,15 @@ export function Duplicates({
 
   const remove = async () => {
     if (state.phase !== "done") return
+    const forever = ask === "forever"
     setWorking(true)
-    setConfirm(false)
+    setAsk("")
     setNote("")
     const pairs = [...picked].map((k) => k.split(":").map(Number))
-    const r = await api<{ results?: { group: number; idx?: number; ok: boolean; msg: string }[]; error?: string }>("/api/ddelete", { remove: pairs })
+    const r = await api<{ results?: { group: number; idx?: number; ok: boolean; msg: string }[]; error?: string }>("/api/ddelete", {
+      remove: pairs,
+      permanent: forever,
+    })
     setWorking(false)
     if (r.error || !r.results) {
       setNote(r.error || "Nothing was removed.")
@@ -155,11 +221,26 @@ export function Duplicates({
       }),
     }))
     const wasted = next.reduce((s, g) => (live(g) > 1 ? s + g.size * (live(g) - 1) : s), 0)
-    setState({ phase: "done", groups: next, wasted })
+    setState({ phase: "done", groups: next, wasted, more: state.more })
     setPicked(new Set([...picked].filter((k) => !ok.has(k))))
     onRemoved(paths)
-    setNote(`Moved ${ok.size} file${ok.size === 1 ? "" : "s"} to the Recycle Bin and freed ${fmt(freedNow)}.` + (failed ? ` ${failed} could not be moved.` : ""))
+    setNote(
+      `${forever ? "Permanently deleted" : "Moved to the Recycle Bin:"} ${ok.size} file${ok.size === 1 ? "" : "s"}, freed ${fmt(freedNow)}.` +
+        (failed ? ` ${failed} could not be removed.` : ""),
+    )
   }
+
+  const bar = (
+    <ActionBar
+      selected={selected}
+      freed={freed}
+      ask={ask}
+      working={working}
+      onAsk={setAsk}
+      onCancel={() => setAsk("")}
+      onGo={() => void remove()}
+    />
+  )
 
   return (
     <section className="rounded-2xl border bg-card p-5">
@@ -211,8 +292,8 @@ export function Duplicates({
       )}
 
       {state.phase === "done" && groups.length > 0 && (
-        <div className="page-in mt-5">
-          <div className="flex flex-wrap items-stretch gap-3">
+        <div className="page-in mt-5 space-y-4">
+          <div className="flex flex-wrap gap-3">
             <div className="min-w-36 rounded-xl bg-muted px-4 py-3">
               <div className="display text-3xl font-extrabold text-primary tabular-nums">{groups.length}</div>
               <div className="text-sm text-muted-foreground">sets of identical files</div>
@@ -221,29 +302,41 @@ export function Duplicates({
               <div className="display text-3xl font-extrabold text-primary tabular-nums">{fmt(state.wasted)}</div>
               <div className="text-sm text-muted-foreground">used by extra copies</div>
             </div>
-            <div className="flex items-center">
-              <Button onClick={() => setOpen(!open)}>{open ? "Hide the list" : "Review and clean up"}</Button>
-            </div>
           </div>
 
-          {open && (
-            <div className="page-in mt-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-                <span>The oldest copy of each file is kept. Untick any copy you want to keep.</span>
-                <span className="flex gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => setPicked(defaultPicks(state.groups))}>
-                    Pick all extras
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setPicked(new Set())}>
-                    Pick none
-                  </Button>
-                </span>
-              </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">In every set, keep the</span>
+            {(["oldest", "newest"] as Keep[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={keep === k}
+                onClick={() => chooseKeep(k)}
+                className={cn(
+                  "rounded-full border px-3.5 py-1 font-medium transition-colors",
+                  keep === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                )}
+              >
+                {k} copy
+              </button>
+            ))}
+          </div>
 
-              <ul className="space-y-3">
-                {groups.slice(0, shown).map((g) => (
-                  <li key={g.id} className="rounded-xl border p-3">
-                    <div className="mb-1 px-2 text-sm font-semibold">
+          {bar}
+          <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">
+            {note}
+          </p>
+
+          <Button variant="ghost" className="-mt-2 px-2" onClick={() => setOpen(!open)}>
+            {open ? "Hide the list" : `Check the list first (${groups.length} sets)`}
+          </Button>
+
+          {open && (
+            <div className="page-in space-y-4">
+              <ul className="max-h-96 divide-y overflow-y-auto rounded-xl border px-3">
+                {groups.map((g) => (
+                  <li key={g.id} className="py-2">
+                    <div className="px-2 text-sm font-semibold">
                       {live(g)} copies, {fmt(g.size)} each
                     </div>
                     {g.files.map((f, i) => {
@@ -278,40 +371,10 @@ export function Duplicates({
                   </li>
                 ))}
               </ul>
-
-              {groups.length > shown && (
-                <div className="mt-3 text-center">
-                  <Button variant="ghost" size="sm" onClick={() => setShown(shown + PAGE)}>
-                    Show {Math.min(PAGE, groups.length - shown)} more
-                  </Button>
-                </div>
+              {state.more > 0 && (
+                <p className="text-xs text-muted-foreground">Showing the {state.groups.length} biggest sets. Run it again after cleaning to see the rest.</p>
               )}
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4">
-                <div className="text-sm">
-                  {selected} file{selected === 1 ? "" : "s"} picked, frees {fmt(freed)}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {confirm ? (
-                    <>
-                      <span className="text-sm">Move {selected} to the Recycle Bin?</span>
-                      <Button variant="outline" size="sm" onClick={() => setConfirm(false)}>
-                        Cancel
-                      </Button>
-                      <Button size="sm" onClick={() => void remove()}>
-                        Yes, move them
-                      </Button>
-                    </>
-                  ) : (
-                    <Button disabled={selected === 0 || working} onClick={() => setConfirm(true)}>
-                      {working ? "Moving..." : "Move to the Recycle Bin"}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              <p className="mt-2 min-h-5 text-sm text-muted-foreground" aria-live="polite">
-                {note}
-              </p>
+              {bar}
             </div>
           )}
         </div>

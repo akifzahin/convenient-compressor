@@ -559,7 +559,7 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/ddelete":
                 if JOB["running"]:
                     return self._json({"error": "wait for compression to finish"})
-                return self._json({"results": dup_delete(body.get("remove") or [])})
+                return self._json({"results": dup_delete(body.get("remove") or [], bool(body.get("permanent")))})
             if path == "/api/openreports":
                 os.makedirs(REPORT_DIR, exist_ok=True)
                 if os.name == "nt":

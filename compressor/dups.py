@@ -123,7 +123,7 @@ def dup_run(rows):
         d.update(state="error", error="%s (details in logs/squeezer.log)" % str(e)[:200])
 
 
-def dup_delete(remove):
+def dup_delete(remove, permanent=False):
     """remove = [[group id, file index], ...]. At least one copy of every group always stays."""
     out = []
     by = {}
@@ -158,10 +158,14 @@ def dup_delete(remove):
             try:
                 if not same(f):
                     raise RuntimeError("file changed since the scan - kept")
-                where = recycle(f["p"])
+                if permanent:
+                    os.remove(f["p"])
+                    where = ""
+                else:
+                    where = recycle(f["p"])
                 f["gone"] = True
-                out.append({"group": gid, "idx": i, "ok": True, "msg": "moved to " + where, "size": g["size"]})
+                out.append({"group": gid, "idx": i, "ok": True, "msg": "deleted permanently" if permanent else "moved to " + where, "size": g["size"]})
             except Exception as e:  # noqa
                 out.append({"group": gid, "idx": i, "ok": False, "msg": str(e)[:160]})
-    LOG.info("duplicates removed: %d ok, %d failed", sum(1 for x in out if x["ok"]), sum(1 for x in out if not x["ok"]))
+    LOG.info("duplicates %s: %d ok, %d failed", "deleted" if permanent else "recycled", sum(1 for x in out if x["ok"]), sum(1 for x in out if not x["ok"]))
     return out
