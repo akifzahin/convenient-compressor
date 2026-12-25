@@ -4,7 +4,7 @@ Local app that shrinks PS4/PS5 and phone screenshots and videos so they are chea
 Python backend (stdlib web server) + React frontend. Windows is the main target; it ships later as a single `.exe`.
 
 ## Commands
-- Dev (both servers): double-click `scripts\dev.bat`, or run `py convenient_compressor.py` with env `CC_DEV=1` (port 8765, token "dev") and `npm run dev` in `frontend/` (port 5173, proxies /api).
+- Dev (both servers): double-click `scripts\dev.bat` (one window, runs `scripts\dev.py`), or run `py convenient_compressor.py` with env `CC_DEV=1` (port 8765, token "dev") and `npm run dev` in `frontend/` (port 5173, proxies /api).
 - Restart the Python process after any backend change. Vite reloads the frontend by itself.
 - Check the frontend: `cd frontend && npm run build` (runs `tsc -b` then `vite build`). It must pass before committing.
 - Check the backend: `py -m pytest` (about 30 s). It must pass before committing.

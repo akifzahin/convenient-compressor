@@ -26,10 +26,10 @@ function buildGroups(items: Item[]): Group[] {
 }
 
 function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], title: string) => void }) {
-  const [all, setAll] = useState(false)
+  const [limit, setLimit] = useState(50)
   const [msg, setMsg] = useState("")
   const max = group.items[0].size || 1
-  const shown = all ? group.items : group.items.slice(0, 3)
+  const shown = group.items.slice(0, limit)
   const { Icon } = group
 
   const view = async (id: number) => {
@@ -52,7 +52,14 @@ function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], titl
         <Button onClick={() => onPick(group.items, group.title)}>Compress all</Button>
       </div>
 
-      <ul className="mt-3">
+      <ul
+        className="mt-3 max-h-64 overflow-y-auto pr-2"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          // Only a part is drawn at first; more is added as you scroll down.
+          if (limit < group.items.length && el.scrollTop + el.clientHeight > el.scrollHeight - 80) setLimit(limit + 50)
+        }}
+      >
         {shown.map((f) => (
           <li key={f.id} className="flex items-center gap-3 border-t py-2.5" title={f.path}>
             <div className="min-w-0 flex-1">
@@ -72,11 +79,6 @@ function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], titl
         ))}
       </ul>
 
-      {group.items.length > 3 && (
-        <Button variant="ghost" size="sm" className="mt-1 -ml-2" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show ${group.items.length - 3} more`}
-        </Button>
-      )}
       {msg && <p className="mt-1 text-sm text-destructive">{msg}</p>}
     </div>
   )

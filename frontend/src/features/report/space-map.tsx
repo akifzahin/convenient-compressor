@@ -1,95 +1,168 @@
 import { useMemo, useState } from "react"
-import { ReportCard, tint } from "@/features/report/report-card"
+import { ChevronRight, FolderOpen } from "lucide-react"
+import { ReportCard } from "@/features/report/report-card"
 import { squarify } from "@/features/report/squarify"
-import { toRow, type Row } from "@/features/report/rows"
 import type { Item } from "@/shared/lib/api"
 import { Button } from "@/shared/ui/button"
 import { fmt } from "@/shared/lib/format"
 import { useWidth } from "@/shared/hooks/use-width"
 import { cn } from "@/shared/lib/utils"
 
-const HEIGHT = 250
-const FLOOR = 0.07 // every tile gets at least this share of the map, so small things stay visible
+const HEIGHT = 260
+const FLOOR = 0.04 // every tile gets at least this share of the map, so small things can still be clicked
+const TOP = 7
 
-const sumSize = (list: Item[]) => list.reduce((s, i) => s + i.size, 0)
-const pct = (share: number) => (share < 0.01 ? "<1%" : Math.round(share * 100) + "%")
+// The hotter the colour, the bigger the share of what you are looking at.
+const SCALE = [
+  { from: 0.25, label: "over 25%", bg: "#b91c1c", fg: "#ffffff" },
+  { from: 0.1, label: "10 to 25%", bg: "#ea580c", fg: "#ffffff" },
+  { from: 0.04, label: "4 to 10%", bg: "#fbbf24", fg: "#1d1030" },
+  { from: 0, label: "under 4%", bg: "#fef3c7", fg: "#1d1030" },
+]
+const colourOf = (share: number) => SCALE.find((s) => share >= s.from) ?? SCALE[SCALE.length - 1]
 
-// With only one folder there is nothing to compare, so the tiles become the big files,
-// and everything small is grouped (all small photos become one tile).
-function fileRows(items: Item[]): Row[] {
-  const total = sumSize(items) || 1
-  const sorted = [...items].sort((a, b) => b.size - a.size)
-  const big = sorted.filter((i) => i.size >= total * 0.03).slice(0, 9)
-  const ids = new Set(big.map((i) => i.id))
-  const rows = big.map((i) => toRow(i.name, i.size, 1, [i]))
-  const rest = sorted.filter((i) => !ids.has(i.id))
-  const photos = rest.filter((i) => i.kind === "image")
-  const videos = rest.filter((i) => i.kind !== "image")
-  if (photos.length) rows.push(toRow(`${photos.length} photo${photos.length === 1 ? "" : "s"}`, sumSize(photos), photos.length, photos, true))
-  if (videos.length) rows.push(toRow(`${videos.length} more video${videos.length === 1 ? "" : "s"}`, sumSize(videos), videos.length, videos, true))
-  return rows
+interface Entry {
+  item: Item
+  parts: string[] // the folders above the file, below the folder everything has in common
+}
+interface Tile {
+  id: string
+  name: string
+  bytes: number
+  entries: Entry[]
+  into: number | null // how deep "Look inside" goes; null when there is nothing to open
+  mixed?: boolean // many small things together
+}
+interface View {
+  label: string
+  entries: Entry[]
+  depth: number
 }
 
-// Every folder (or file, when there is just one folder) is a tile, sized by how much space it takes up.
-// Click a tile to see its share and compress just those files.
-export function SpaceMap({ rows, items, onPick }: { rows: Row[]; items: Item[]; onPick: (items: Item[], title: string) => void }) {
+const bytesOf = (list: Entry[]) => list.reduce((s, e) => s + e.item.size, 0)
+const pct = (share: number) => (share < 0.01 ? "<1%" : Math.round(share * 100) + "%")
+const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
+
+// Splits every path once and drops the part all files share.
+function toEntries(items: Item[]): Entry[] {
+  const all = items.map((item) => ({ item, parts: item.path.split(/[\\/]/).filter(Boolean).slice(0, -1) }))
+  let shared = all[0]?.parts.length ?? 0
+  for (const e of all) {
+    let i = 0
+    while (i < shared && i < e.parts.length && e.parts[i] === all[0].parts[i]) i++
+    shared = i
+  }
+  return all.map((e) => ({ item: e.item, parts: e.parts.slice(shared) }))
+}
+
+// The tiles of one level: its folders, and the files that sit directly in it.
+function tilesOf(view: View): Tile[] {
+  const folders = new Map<string, Entry[]>()
+  const files: Entry[] = []
+  for (const e of view.entries) {
+    const name = e.parts[view.depth]
+    if (name === undefined) files.push(e)
+    else {
+      const list = folders.get(name)
+      if (list) list.push(e)
+      else folders.set(name, [e])
+    }
+  }
+  const out: Tile[] = [...folders].map(([name, entries]) => ({
+    id: "d:" + name,
+    name,
+    bytes: bytesOf(entries),
+    entries,
+    into: view.depth + 1,
+  }))
+  if (folders.size === 0) {
+    // Only files here: show the big ones on their own.
+    for (const e of files) out.push({ id: "f:" + e.item.id, name: e.item.name, bytes: e.item.size, entries: [e], into: null })
+  } else if (files.length) {
+    out.push({ id: "files", name: "Files not in a subfolder", bytes: bytesOf(files), entries: files, into: null, mixed: true })
+  }
+  out.sort((a, b) => b.bytes - a.bytes)
+  if (out.length <= TOP + 1) return out
+  const rest = out.slice(TOP)
+  const entries = rest.flatMap((t) => t.entries)
+  const what = folders.size === 0 ? "smaller file" : "smaller folder"
+  return [...out.slice(0, TOP), { id: "rest", name: count(rest.length, what), bytes: bytesOf(entries), entries, into: view.depth, mixed: true }]
+}
+
+// A map of where the space goes. Click a tile to see it, "Look inside" to open it.
+export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Item[], title: string) => void }) {
   const [ref, width] = useWidth()
+  const root = useMemo<View>(() => ({ label: "Everything", entries: toEntries(items), depth: 0 }), [items])
+  const [inner, setInner] = useState<View[]>([])
   const [chosen, setChosen] = useState("")
-  const shown = useMemo(() => (rows.length >= 2 ? rows : fileRows(items)), [rows, items])
-  const total = shown.reduce((s, r) => s + r.bytes, 0) || 1
-  const fileCount = shown.reduce((s, r) => s + r.count, 0)
-  const max = Math.max(1, ...shown.map((r) => r.bytes))
-  const raised = shown.some((r) => r.bytes < total * FLOOR)
+  const stack = [root, ...inner]
+  const view = stack[stack.length - 1]
+  const shown = useMemo(() => tilesOf(view), [view])
+  const total = shown.reduce((s, t) => s + t.bytes, 0) || 1
+  const max = shown[0]?.bytes || 1
   const tiles = useMemo(
-    () => squarify(shown.map((r) => ({ ...r, value: Math.max(r.bytes, total * FLOOR) })), { x: 0, y: 0, w: width, h: HEIGHT }),
+    () => squarify(shown.map((t) => ({ ...t, value: Math.max(t.bytes, total * FLOOR) })), { x: 0, y: 0, w: width, h: HEIGHT }),
     [shown, total, width],
   )
-  if (shown.length < 2) return null
-  const sel = shown.find((r) => r.name === chosen)
+  if (items.length < 2) return null
+  const sel = shown.find((t) => t.id === chosen)
+
+  const open = (t: Tile) => {
+    if (t.into === null) return
+    setInner([...inner, { label: t.name, entries: t.entries, depth: t.into }])
+    setChosen("")
+  }
+  const goTo = (level: number) => {
+    setInner(inner.slice(0, level))
+    setChosen("")
+  }
+
   return (
     <ReportCard title="Where the space goes">
-      <p className="-mt-2 mb-3 text-sm text-muted-foreground">
-        {fmt(total)} in {fileCount.toLocaleString()} files. Click a folder to act on it.
+      <nav aria-label="Folder level" className="-mt-2 mb-1 flex flex-wrap items-center gap-1 text-sm">
+        {stack.map((v, i) => (
+          <span key={i} className="flex items-center gap-1">
+            {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground" />}
+            {i < stack.length - 1 ? (
+              <button type="button" className="underline hover:text-primary" onClick={() => goTo(i)}>
+                {v.label}
+              </button>
+            ) : (
+              <span className="font-semibold">{v.label}</span>
+            )}
+          </span>
+        ))}
+      </nav>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {fmt(total)} in {count(view.entries.length, "file")}. Bigger and redder means more space. Double-click a folder to look inside.
       </p>
-      <div
-        ref={ref}
-        className="relative w-full"
-        style={{ height: HEIGHT }}
-        role="group"
-        aria-label={"Size map: " + shown.map((r) => `${r.name} ${r.label}`).join(", ")}
-      >
-        {tiles.map((t, i) => {
-          const strength = Math.round(24 + 76 * Math.sqrt(t.bytes / max))
-          const dark = strength >= 55 && !t.other
-          const on = t.name === chosen
+
+      <div ref={ref} className="relative w-full" style={{ height: HEIGHT }}>
+        {tiles.map((t) => {
+          const c = colourOf(t.bytes / total)
+          const on = t.id === chosen
           return (
-            <div key={i + t.name} className="absolute p-[2px]" style={{ left: t.x, top: t.y, width: t.w, height: t.h }}>
+            <div key={t.id} className="absolute p-[2px]" style={{ left: t.x, top: t.y, width: t.w, height: t.h }}>
               <button
                 type="button"
                 aria-pressed={on}
-                title={`${t.name}: ${t.label}, ${t.count.toLocaleString()} file${t.count === 1 ? "" : "s"}`}
-                onClick={() => setChosen(on ? "" : t.name)}
+                title={`${t.name}: ${fmt(t.bytes)}`}
+                onClick={() => setChosen(t.id)}
+                onDoubleClick={() => open(t)}
                 className={cn(
-                  "pop-in block h-full w-full overflow-hidden rounded-xl p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:brightness-110",
-                  on && "ring-2 ring-foreground",
-                  t.other && "bg-[repeating-linear-gradient(135deg,var(--muted)_0_8px,transparent_8px_16px)] ring-1 ring-border",
+                  "pop-in block h-full w-full overflow-hidden rounded-lg p-2.5 text-left transition hover:brightness-110",
+                  on && "ring-4 ring-foreground ring-inset",
+                  t.mixed && "bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_8px,var(--card)_8px_16px)] ring-1 ring-border",
                 )}
-                style={{
-                  background: t.other ? undefined : tint(strength),
-                  color: dark ? "var(--primary-foreground)" : "var(--foreground)",
-                  animationDelay: `${i * 60}ms`,
-                }}
+                style={t.mixed ? undefined : { background: c.bg, color: c.fg }}
               >
-                {t.w >= 84 && t.h >= 48 && (
+                {t.w >= 76 && t.h >= 44 && (
                   <>
                     <div className="truncate text-sm font-semibold">{t.name}</div>
-                    <div className="text-sm tabular-nums opacity-90">{t.label}</div>
-                    {t.h >= 72 && (
-                      <div className="mt-1 text-xs opacity-75">
-                        {pct(t.bytes / total)}
-                        {t.count > 1 && ` · ${t.count.toLocaleString()} files`}
-                      </div>
-                    )}
+                    <div className="text-sm tabular-nums">
+                      {pct(t.bytes / total)}
+                      {t.h >= 66 && <span className="opacity-80"> · {fmt(t.bytes)}</span>}
+                    </div>
                   </>
                 )}
               </button>
@@ -97,43 +170,62 @@ export function SpaceMap({ rows, items, onPick }: { rows: Row[]; items: Item[]; 
           )
         })}
       </div>
-      {raised && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Tiny folders are drawn a little bigger so you can still see them; the numbers are exact. The striped tile is many small folders together.
-        </p>
-      )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {SCALE.map((s) => (
+          <span key={s.label} className="flex items-center gap-1.5">
+            <span className="size-3 rounded-[3px] border" style={{ background: s.bg }} />
+            {s.label}
+          </span>
+        ))}
+        <span>Striped: many small things together</span>
+      </div>
+
       <div className="mt-3 flex min-h-12 flex-wrap items-center justify-between gap-3 rounded-xl bg-muted px-4 py-2.5" aria-live="polite">
         {sel ? (
           <>
-            <div className="text-sm">
-              <span className="font-semibold">{sel.name}</span>, {sel.label}, {pct(sel.bytes / total)} of the total, {sel.count.toLocaleString()} file
-              {sel.count === 1 ? "" : "s"}
+            <div className="min-w-0 text-sm">
+              <span className="font-semibold">{sel.name}</span>, {fmt(sel.bytes)}, {count(sel.entries.length, "file")}
             </div>
-            {sel.items && sel.items.length > 0 && (
-              <Button size="sm" onClick={() => onPick(sel.items as Item[], sel.name)}>
-                {sel.other ? "Compress all of these" : "Compress only this folder"}
+            <div className="flex flex-wrap gap-2">
+              {sel.into !== null && (
+                <Button variant="outline" size="sm" onClick={() => open(sel)}>
+                  <FolderOpen className="size-4" /> Look inside
+                </Button>
+              )}
+              <Button size="sm" onClick={() => onPick(sel.entries.map((e) => e.item), sel.name)}>
+                Compress only this
               </Button>
-            )}
+            </div>
           </>
         ) : (
-          <span className="text-sm text-muted-foreground">Nothing selected</span>
+          <span className="text-sm text-muted-foreground">Click a tile or a row to act on it.</span>
         )}
       </div>
-      <details className="mt-3 text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Show as a table</summary>
-        <table className="mt-2 w-full">
-          <tbody>
-            {shown.map((r, i) => (
-              <tr key={i + r.name} className="border-t">
-                <td className="py-1 pr-3">{r.name}</td>
-                <td className="py-1 pr-3 text-right tabular-nums">{r.label}</td>
-                <td className="py-1 pr-3 text-right text-muted-foreground tabular-nums">{pct(r.bytes / total)}</td>
-                <td className="py-1 text-right text-muted-foreground tabular-nums">{r.count.toLocaleString()} files</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+
+      <ul className="mt-3">
+        {shown.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              aria-pressed={t.id === chosen}
+              onClick={() => setChosen(t.id)}
+              onDoubleClick={() => open(t)}
+              className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted", t.id === chosen && "bg-muted")}
+            >
+              <span className="w-40 shrink-0 truncate">{t.name}</span>
+              <span className="h-2.5 flex-1 rounded-full bg-muted">
+                <span
+                  className={cn("block h-full rounded-full", t.mixed && "bg-muted-foreground/50")}
+                  style={{ width: `${Math.max(1, (t.bytes / max) * 100)}%`, background: t.mixed ? undefined : colourOf(t.bytes / total).bg }}
+                />
+              </span>
+              <span className="w-20 shrink-0 text-right tabular-nums">{fmt(t.bytes)}</span>
+              <span className="w-10 shrink-0 text-right text-muted-foreground tabular-nums">{pct(t.bytes / total)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </ReportCard>
   )
 }

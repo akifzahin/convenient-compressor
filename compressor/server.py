@@ -805,7 +805,8 @@ def main():
     LOG.info("state database: %s (%s)", DB_PATH, "saved on disk" if _DB["persistent"] else "MEMORY ONLY: " + _DB["error"])
     print("Convenient Compressor", VERSION, "- running at", url)
     print("Log file:", LOG_PATH)
-    print("Your browser should open by itself. Close this window (or press Ctrl+C) to quit.")
+    if not DEV:
+        print("Your browser should open by itself. Close this window (or press Ctrl+C) to quit.")
     if DEV:
         print("DEV mode: the interface runs from 'npm run dev' in the frontend folder (it talks to this server on port 8765).")
     else:

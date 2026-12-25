@@ -9,7 +9,6 @@ import { SizeCards } from "@/features/report/size-cards"
 import { Duplicates } from "@/features/report/duplicates"
 import { Hero } from "@/shared/components/hero"
 import type { Item } from "@/shared/lib/api"
-import { baseName, dirName } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
 
 const sum = (a: Item[]) => a.reduce((s, i) => s + i.size, 0)
@@ -21,17 +20,7 @@ function buildRows(list: Item[]) {
   if (photos.length) type.push(toRow("Photos", sum(photos), photos.length))
   if (videos.length) type.push(toRow("Videos", sum(videos), videos.length))
 
-  const byDir = new Map<string, Item[]>()
-  for (const i of list) {
-    const d = dirName(i.path)
-    byDir.set(d, [...(byDir.get(d) ?? []), i])
-  }
-  const dirs = [...byDir.entries()].sort((a, b) => sum(b[1]) - sum(a[1]))
-  const folder: Row[] = dirs.slice(0, 6).map(([d, v]) => toRow(baseName(d), sum(v), v.length, v))
-  const rest = dirs.slice(6).flatMap(([, v]) => v)
-  if (rest.length) folder.push(toRow(`${dirs.length - 6} smaller folders`, sum(rest), rest.length, rest, true))
-
-  return { type, folder }
+  return { type }
 }
 
 export function Report() {
@@ -68,7 +57,7 @@ export function Report() {
       </div>
 
       <div className="mt-10 space-y-5">
-        <SpaceMap rows={rows.folder} items={all} onPick={pick} />
+        <SpaceMap key={all.length} items={all} onPick={pick} />
         <div className="grid gap-5 md:grid-cols-2">
           <BigFiles items={all} />
           <TimelineGrid items={all} />

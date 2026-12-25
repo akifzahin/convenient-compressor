@@ -60,7 +60,6 @@ interface AppState {
   allItems: Record<number, Item>
   scope: string
   scan: ScanProgress | null
-  turbo: boolean
   scanNote: string
   preset: Preset
   vsize: VSize
@@ -93,7 +92,6 @@ export const useApp = create<AppState>()((set) => ({
   allItems: {},
   scope: "",
   scan: null,
-  turbo: true,
   scanNote: "",
   preset: "balanced",
   vsize: "gameplay",
@@ -128,7 +126,7 @@ export const useApp = create<AppState>()((set) => ({
 // Keeps your place and your picks when the page is reloaded. It lives in this browser tab only.
 const SAVE_KEY = "cc-state-v1"
 const SAVED = [
-  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "turbo", "scanNote", "items", "allItems", "scope",
+  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanNote", "items", "allItems", "scope",
   "preset", "vsize", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "results",
   "since", "total", "startedAt", "outDirUsed",
 ] as const
@@ -146,7 +144,11 @@ useApp.subscribe((state) => {
   saveTimer = window.setTimeout(() => {
     try {
       const out: Record<string, unknown> = {}
+      // A very large library does not fit in browser storage, and trying costs time on every change.
+      // Then only the picked folders are kept, and a reload starts at Select.
+      const huge = Object.keys(state.allItems).length > 5000
       for (const k of SAVED) out[k] = state[k]
+      if (huge) Object.assign(out, { items: {}, allItems: {}, results: {}, step: "select" })
       sessionStorage.setItem(SAVE_KEY, JSON.stringify(out))
     } catch {
       // Too big or blocked: skip saving.

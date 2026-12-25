@@ -1,7 +1,7 @@
 """
 Convenient Compressor - shrink game screenshots and videos for cloud upload.
 
-Start it with scripts\dev.bat / run.bat, or:  py convenient_compressor.py
+Start it with scripts/dev.bat or run.bat, or:  py convenient_compressor.py
 The program itself lives in the compressor/ folder.
 """
 
