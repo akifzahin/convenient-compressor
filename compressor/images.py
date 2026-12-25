@@ -3,6 +3,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -12,49 +13,86 @@ from .probe import probe_video
 from .state import already_done, db_put
 
 
-def scan(folders, recursive, kind, files=()):
-    exts = EXTS if kind == "image" else VIDEO_EXTS
-    seen, out = set(), []
+def scan_all(folders, recursive, kinds=("image", "video"), files=()):
+    """One pass over the folders. Returns {kind: [(path, size, mtime), ...]} sorted by path.
 
-    def take(p):
-        stem, ext = os.path.splitext(os.path.basename(p))
-        if os.path.basename(p).startswith(".") or ext.lower() not in exts:
-            return
-        if kind == "video" and OUT_SUFFIX_RE.search(stem.lower()):
+    Uses os.scandir: on Windows the size and date come with the folder listing,
+    so there is no extra disk access per file.
+    """
+    wanted = {"image": EXTS, "video": VIDEO_EXTS}
+    out = {k: [] for k in kinds}
+    seen = set()
+
+    def add(kind, path, st):
+        name = os.path.basename(path)
+        stem, ext = os.path.splitext(name)
+        low = stem.lower()
+        if kind == "video" and OUT_SUFFIX_RE.search(low):
             return  # our own output
-        if kind == "image" and ext.lower() in (".jpg", ".jpeg") and re.search(r"_small(_\d+)?$", stem.lower()):
+        if kind == "image" and ext.lower() in (".jpg", ".jpeg") and re.search(r"_small(_\d+)?$", low):
             return  # our own JPEG output
-        key = os.path.normcase(os.path.abspath(p))
+        key = os.path.normcase(os.path.abspath(path))
         if key in seen:
             return
-        try:
-            if not os.path.isfile(p):
-                return
-            size = os.path.getsize(p)
-        except OSError:
-            return
         seen.add(key)
-        out.append((os.path.abspath(p), size))
+        out[kind].append((os.path.abspath(path), st.st_size, int(st.st_mtime)))
+
+    def kind_of(name):
+        if name.startswith("."):
+            return None
+        ext = os.path.splitext(name)[1].lower()
+        for k in kinds:
+            if ext in wanted[k]:
+                return k
+        return None
 
     for fpath in files:
-        take(fpath)
+        k = kind_of(os.path.basename(fpath))
+        if k:
+            try:
+                st = os.stat(fpath)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                add(k, fpath, st)
+
     for f in folders:
         f = os.path.abspath(f)
         if not os.path.isdir(f):
             continue
-        if recursive:
-            walker = os.walk(f)
-        else:
+        stack = [f]
+        while stack:
+            d = stack.pop()
             try:
-                walker = [(f, [], os.listdir(f))]
+                it = os.scandir(d)
             except OSError:
                 continue
-        for root, dirs, names in walker:
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in SKIP_DIRS]
-            for fn in names:
-                take(os.path.join(root, fn))
-    out.sort(key=lambda x: x[0].lower())
+            with it:
+                for e in it:
+                    name = e.name
+                    if name.startswith("."):
+                        continue
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            if recursive and name.lower() not in SKIP_DIRS:
+                                stack.append(e.path)
+                            continue
+                        k = kind_of(name)
+                        if not k:
+                            continue
+                        st = e.stat()
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(st.st_mode):
+                        add(k, e.path, st)
+    for k in out:
+        out[k].sort(key=lambda x: x[0].lower())
     return out
+
+
+def scan(folders, recursive, kind, files=()):
+    """Old single-kind form: a list of (path, size)."""
+    return [(p, sz) for p, sz, _ in scan_all(folders, recursive, (kind,), files)[kind]]
 
 
 def to_working(im):

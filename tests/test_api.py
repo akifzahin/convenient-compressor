@@ -75,3 +75,25 @@ def test_listdir_returns_media_files(api, photos):
     assert len(d["files"]) == d["media"] == 4 and d["more"] == 0
     assert all(f["kind"] in ("image", "video") and f["size"] > 0 and os.path.isfile(f["path"]) for f in d["files"])
     assert names == sorted(names, key=str.lower)
+
+
+def test_scan_both_kinds_in_one_pass(api, tmp_path):
+    deep = tmp_path / "a" / "b" / "c"
+    deep.mkdir(parents=True)
+    (deep / "clip.mp4").write_bytes(b"x" * 10)
+    (deep / "shot.png").write_bytes(b"y" * 5)
+    (deep / "shot_small.jpg").write_bytes(b"z")  # our own output, skipped
+    (deep / "notes.txt").write_text("hi")
+    r = api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": True})
+    kinds = sorted(i["kind"] for i in r["items"])
+    assert kinds == ["image", "video"]
+    assert all(i["mtime"] > 0 and i["size"] > 0 for i in r["items"])
+
+
+def test_scan_not_recursive_stays_in_top_folder(api, tmp_path):
+    (tmp_path / "top.png").write_bytes(b"y")
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "deep.png").write_bytes(b"y")
+    r = api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": False})
+    assert [i["name"] for i in r["items"]] == ["top.png"]

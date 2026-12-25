@@ -23,7 +23,7 @@ from .desktop import open_ui, run_picker
 from .dups import DUP, dup_delete, dup_open, dup_run, open_path
 from .estimate import QE, RS, est_run, quick_est, rs_run, rs_status
 from .ffmpeg import FFINST, FF_PRESETS, NOWIN, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
-from .images import find_handbrake, install_handbrake, run_ladder, run_ladder_jpeg, scan, to_working
+from .images import find_handbrake, install_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .profiles import disk_warning, profiles_load, profiles_save
 from .reports import report_csv_text, report_html, run_job, write_report
@@ -366,25 +366,23 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/scan":
                 if JOB["running"]:
                     return self._json({"error": "a job is running"})
-                kind = "video" if body.get("kind") == "video" else "image"
+                want = body.get("kind")
+                kinds = ("image", "video") if want == "both" else ("video",) if want == "video" else ("image",)
                 given = [str(x) for x in (body.get("files") or [])]
                 dirs_given = [x for x in given if os.path.isdir(x)]
-                found = scan(list(body.get("folders", [])) + dirs_given, bool(body.get("recursive", True)), kind,
-                             [x for x in given if x not in dirs_given])
+                found = scan_all(list(body.get("folders", [])) + dirs_given, bool(body.get("recursive", True)), kinds,
+                                 [x for x in given if x not in dirs_given])
                 with LOCK:
-                    for i in [i for i, it in ITEMS.items() if it["kind"] == kind]:
+                    for i in [i for i, it in ITEMS.items() if it["kind"] in kinds]:
                         del ITEMS[i]
                     items = []
-                    for p, s in found:
-                        i = NEXT_ID[0]
-                        NEXT_ID[0] += 1
-                        ITEMS[i] = {"id": i, "path": p, "name": os.path.basename(p), "size": s, "kind": kind,
-                                    "new_size": None, "psnr": None, "q": "", "status": "pending", "msg": ""}
-                        try:
-                            mt = int(os.path.getmtime(p))
-                        except OSError:
-                            mt = 0
-                        items.append({"id": i, "name": os.path.basename(p), "path": p, "size": s, "kind": kind, "mtime": mt})
+                    for kind in kinds:
+                        for p, s, mt in found[kind]:
+                            i = NEXT_ID[0]
+                            NEXT_ID[0] += 1
+                            ITEMS[i] = {"id": i, "path": p, "name": os.path.basename(p), "size": s, "kind": kind,
+                                        "new_size": None, "psnr": None, "q": "", "status": "pending", "msg": ""}
+                            items.append({"id": i, "name": os.path.basename(p), "path": p, "size": s, "kind": kind, "mtime": mt})
                 return self._json({"items": items})
             if path == "/api/start":
                 if JOB["running"]:

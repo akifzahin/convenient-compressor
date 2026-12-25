@@ -7,11 +7,9 @@ import { useApp } from "@/shared/lib/store"
 export async function scanAndRoute(): Promise<string> {
   const { folders, files, recursive, patch } = useApp.getState()
   const items: Record<number, Item> = {}
-  for (const kind of ["image", "video"] as const) {
-    const r = await api<{ items?: Item[]; error?: string }>("/api/scan", { kind, folders, files, recursive })
-    if (r.error) return r.error
-    for (const it of r.items ?? []) items[it.id] = it
-  }
+  const r = await api<{ items?: Item[]; error?: string }>("/api/scan", { kind: "both", folders, files, recursive })
+  if (r.error) return r.error
+  for (const it of r.items ?? []) items[it.id] = it
   const list = Object.values(items)
   if (list.length === 0) return "No photos or videos found there."
   patch({ items, allItems: items, scope: "" })
