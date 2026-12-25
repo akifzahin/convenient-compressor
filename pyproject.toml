@@ -1,7 +1,7 @@
 [tool.ruff]
 line-length = 140
 target-version = "py38"
-extend-exclude = ["frontend", "compressor/classic_ui.py"]
+extend-exclude = ["frontend"]
 
 [tool.ruff.lint]
 # Only real mistakes: syntax errors, undefined names, unused imports.

@@ -42,7 +42,8 @@ def test_second_run_skips_finished_files(api, wait_idle, photos):
 
 def test_run_writes_history(api, wait_idle, photos):
     start_and_wait(api, wait_idle, _ids(api, "image", photos))
-    assert api("/api/history", {})["rows"]
+    with open(os.path.join(S.REPORT_DIR, "history.csv"), encoding="utf-8-sig") as f:
+        assert len(f.read().splitlines()) == 2  # header and this run
 
 
 def test_video_h264_suffix(api, wait_idle, video_dir):

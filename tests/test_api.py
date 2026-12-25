@@ -64,11 +64,6 @@ def test_settings_whitelist(api):
     assert api("/api/settings", {})["settings"] == {"outdir": "/x", "protect": False}
 
 
-def test_history_starts_empty(api):
-    h = api("/api/history", {})
-    assert h["rows"] == []
-
-
 def test_listdir_returns_media_files(api, photos):
     d = api("/api/listdir", {"path": photos})
     names = [f["name"] for f in d["files"]]

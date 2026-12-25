@@ -1,6 +1,5 @@
 """The local web server, API endpoints and start-up (main)."""
 import base64
-import csv
 import io
 import json
 import os
@@ -13,51 +12,21 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from .classic_ui import PAGE
-from urllib.parse import parse_qs, unquote, urlparse
-from .bench import BENCH, bench_pick, bench_run
-from .core import APP_DIR, Cancelled, BASE_DIR, DATA_DIR, DEFAULT_PROFILES, ENC_METHOD, EXTS, HB_CUSTOM, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, REPORT_DIR, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
-from .debug import debug_info
+from urllib.parse import unquote, urlparse
+from .core import APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
 from .delete import delete_originals
-from .desktop import open_ui, run_picker
+from .desktop import open_ui
 from .dups import DUP, dup_delete, dup_open, dup_run, open_path
-from .estimate import QE, RS, est_run, quick_est, rs_run, rs_status
+from .estimate import QE, quick_est
 from .special import special_check
 from .ffmpeg import CODECS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
-from .images import MAX_SIDES, limit_size, find_handbrake, install_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
+from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
-from .profiles import disk_warning, profiles_load, profiles_save
-from .reports import report_csv_text, report_html, run_job, write_report
-from .selftest import selftest
-from .state import DB_PATH, LOG_DIR, LOG_PATH, _DB, db, db_counts, db_dismiss, db_last_unfinished, db_run_start
+from .reports import disk_warning, run_job, write_report
+from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start
 
 
 MIME = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp"}
-
-
-def ps_dialog(kind):
-    """Windows-only fallback when tkinter is missing: native dialogs through PowerShell.
-    kind: 'folder' | 'image' | 'video'. Returns a list of paths (maybe empty), or None if it can't run."""
-    if os.name != "nt":
-        return None
-    pre = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; " \
-          "$o=New-Object System.Windows.Forms.Form; $o.TopMost=$true; "
-    if kind == "folder":
-        script = pre + "$d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Choose a folder'; " \
-                       "if($d.ShowDialog($o) -eq 'OK'){ Write-Output $d.SelectedPath }"
-    else:
-        flt = ("Videos|*.mp4;*.mov;*.mkv;*.avi;*.wmv;*.m4v;*.webm;*.ts;*.mts;*.m2ts;*.flv|All files|*.*" if kind == "video"
-               else "Images|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|All files|*.*")
-        script = pre + "$d=New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect=$true; $d.Title='Choose files'; " \
-                       "$d.Filter='%s'; if($d.ShowDialog($o) -eq 'OK'){ $d.FileNames | ForEach-Object { Write-Output $_ } }" % flt
-    try:
-        r = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script],
-                           capture_output=True, timeout=900)
-    except Exception:
-        return None
-    if r.returncode != 0:
-        return None
-    return [x.strip() for x in r.stdout.decode("utf-8-sig", "replace").splitlines() if x.strip()]
 
 
 def web_root():
@@ -71,7 +40,12 @@ def web_root():
     return ""
 
 
-CLASSIC = ["--classic" in sys.argv or bool(os.environ.get("CC_CLASSIC"))]
+NO_BUILD = """<!doctype html><meta charset="utf-8"><title>Convenient Compressor</title>
+<body style="font-family:sans-serif;max-width:40rem;margin:4rem auto;line-height:1.6">
+<h1>The interface isn't built yet</h1>
+<p>In a terminal, open the <code>frontend</code> folder and run <code>npm install</code>, then <code>npm run build</code>.
+Then reload this page.</p>
+<p>Or double-click <code>scripts\\dev.bat</code> and use the page it opens.</p></body>"""
 WINDOW = ["--window" in sys.argv or bool(os.environ.get("CC_WINDOW"))]
 DEV = bool(os.environ.get("CC_DEV"))  # development: fixed port 8765 and token "dev", for the Vite dev server
 
@@ -120,7 +94,7 @@ def list_dir(p):
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
-SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vsize": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool,
+SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool,
                  "vres": int, "vfps": int, "vq": int, "vaudio": str, "maxside": int}
 
 
@@ -143,16 +117,6 @@ def settings_save(new):
         json.dump(cur, f)
     os.replace(tmp, SETTINGS_PATH)
     return cur
-
-
-def history_rows():
-    path = os.path.join(REPORT_DIR, "history.csv")
-    try:
-        with open(path, newline="", encoding="utf-8-sig") as f:
-            rows = list(csv.DictReader(f))
-    except OSError:
-        return []
-    return rows[-60:][::-1]
 
 
 PV_LOCK = threading.Lock()
@@ -323,10 +287,9 @@ class H(BaseHTTPRequestHandler):
             return self._send(403, b"forbidden", "text/plain")
         u = urlparse(self.path)
         root = web_root()
-        if u.path == "/classic" or (u.path == "/" and (not root or CLASSIC[0])):
-            html = PAGE.replace("__TOKEN__", self.token).encode("utf-8")
-            return self._send(200, html, "text/html; charset=utf-8")
-        if u.path == "/" and root:
+        if u.path == "/":
+            if not root:
+                return self._send(200, NO_BUILD.encode("utf-8"), "text/html; charset=utf-8")
             try:
                 with open(os.path.join(root, "index.html"), "rb") as f:
                     page = f.read().decode("utf-8")
@@ -335,40 +298,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             except OSError:
                 return self._send(500, b"could not read the interface files", "text/plain")
-        if u.path in ("/report", "/report.csv"):
-            q = parse_qs(u.query)
-            if q.get("t", [""])[0] != self.token:
-                return self._send(403, b"forbidden", "text/plain")
-            try:
-                meta = RUNS[int(q.get("run", [RUN_ID[0]])[0])]
-            except Exception:
-                return self._send(404, b"no report yet", "text/plain")
-            if u.path == "/report":
-                return self._send(200, report_html(meta).encode("utf-8"), "text/html; charset=utf-8")
-            return self._send(200, report_csv_text(meta).encode("utf-8-sig"), "text/csv; charset=utf-8",
-                              {"Content-Disposition": 'attachment; filename="ShotSqueezer-report.csv"'})
         if u.path == "/favicon.ico":
             return self._send(204, b"", "image/x-icon")
-        if u.path == "/img":
-            q = parse_qs(u.query)
-            if q.get("t", [""])[0] != self.token:
-                return self._send(403, b"forbidden", "text/plain")
-            try:
-                it = ITEMS[int(q["id"][0])]
-                p = it["path"] if q.get("w", ["new"])[0] == "orig" else it.get("new_path")
-                if not p or not os.path.isfile(p):
-                    raise KeyError
-                ext = os.path.splitext(p)[1].lower()
-                if ext in MIME:
-                    with open(p, "rb") as f:
-                        data = f.read()
-                    return self._send(200, data, MIME[ext])
-                with Image.open(p) as im:
-                    buf = io.BytesIO()
-                    to_working(im).save(buf, "PNG")
-                return self._send(200, buf.getvalue(), "image/png")
-            except Exception:
-                return self._send(404, b"not found", "text/plain")
         if root and not u.path.startswith("/api/"):  # the built React interface: scripts, styles, images
             import mimetypes
             full = os.path.normpath(os.path.join(root, unquote(u.path).lstrip("/\\")))
@@ -397,29 +328,6 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/api/ping":
                 return self._json({"ok": True})
-            if path == "/api/pick":
-                try:
-                    rc, txt = run_picker("--pick")
-                except Exception as e:  # noqa
-                    return self._json({"error": "folder dialog failed: %s" % e})
-                if rc == 2:
-                    got = ps_dialog("folder")
-                    if got is None:
-                        return self._json({"error": "No folder dialog available - paste the folder path instead."})
-                    return self._json({"path": got[0] if got else ""})
-                return self._json({"path": txt.strip()})
-            if path == "/api/pickfiles":
-                try:
-                    rc, txt = run_picker("--pickfiles", "video" if body.get("kind") == "video" else "image")
-                except Exception as e:  # noqa
-                    return self._json({"error": "file dialog failed: %s" % e})
-                if rc == 2:
-                    got = ps_dialog("video" if body.get("kind") == "video" else "image")
-                    if got is None:
-                        return self._json({"error": "No file dialog available - paste the file path instead."})
-                    return self._json({"paths": got})
-                lines = txt.splitlines()
-                return self._json({"paths": [x.strip() for x in lines if x.strip()]})
             if path == "/api/scan":
                 if JOB["running"]:
                     return self._json({"error": "a job is running"})
@@ -463,12 +371,7 @@ class H(BaseHTTPRequestHandler):
                     except OSError as e:
                         return self._json({"error": "Can't use that output folder: %s" % e})
                 vkey = body.get("vpreset", "gameplay")
-                if vkey == "custom":
-                    cname = (body.get("vcustom") or "").strip()
-                    if not cname or cname.startswith("-") or len(cname) > 80:
-                        return self._json({"error": "Type the exact name of a HandBrake preset (for example: Fast 720p30)."})
-                    vp = (cname, "_hb", cname)
-                elif vkey in VIDEO_PRESETS:
+                if vkey in VIDEO_PRESETS:
                     vp = VIDEO_PRESETS[vkey]
                 else:
                     return self._json({"error": "unknown video preset"})
@@ -491,16 +394,16 @@ class H(BaseHTTPRequestHandler):
                 JOB["gpu"] = {"vkey": vkey} if OPT["gpu"] else None
                 JOB["gpu_broken"] = False
                 JOB["vkey"] = vkey
-                spec = video_spec(body.get("video")) if vkey != "custom" else None
+                spec = video_spec(body.get("video"))
                 JOB["vspec"] = spec
                 JOB["recycled"] = None
                 if spec:  # detailed settings: name the copy after them
                     vp = (spec_label(spec), spec_suffix(spec), spec_label(spec))
                 if OPT["gpu"]:
                     vp = (vp[0], vp[1] + "_gpu", vp[2] + " GPU")
-                elif OPT["vmode"] == "slow" and vkey != "custom":
+                elif OPT["vmode"] == "slow":
                     vp = (vp[0], vp[1] + "_slow", vp[2] + " slow")
-                if OPT["vcodec"] in ("h264", "av1") and vkey != "custom":
+                if OPT["vcodec"] in ("h264", "av1"):
                     vp = (vp[0], vp[1] + "_" + OPT["vcodec"], vp[2] + {"h264": " H.264", "av1": " AV1"}[OPT["vcodec"]])
                 JOB["outdir"] = outdir
                 JOB["vpreset"] = vp
@@ -568,56 +471,13 @@ class H(BaseHTTPRequestHandler):
                 if os.name == "nt":
                     subprocess.run(["shutdown", "/a"], capture_output=True, creationflags=0x08000000)
                 return self._json({"ok": True})
-            if path == "/api/profiles":
-                saved = profiles_load()
-                merged = dict(DEFAULT_PROFILES)
-                merged.update({k: v for k, v in saved.items() if isinstance(v, dict)})
-                return self._json({"profiles": merged, "builtin": list(DEFAULT_PROFILES), "saved": list(saved)})
-            if path == "/api/profilesave":
-                name = str(body.get("name") or "").strip()[:60]
-                st_ = body.get("settings")
-                if not name or not isinstance(st_, dict) or len(json.dumps(st_)) > 2000000:
-                    return self._json({"error": "Give the profile a name."})
-                data = profiles_load()
-                data[name] = st_
-                profiles_save(data)
-                return self._json({"ok": True})
-            if path == "/api/profiledelete":
-                data = profiles_load()
-                data.pop(str(body.get("name") or ""), None)
-                profiles_save(data)
-                return self._json({"ok": True})
-            if path == "/api/benchstart":
-                if JOB["running"]:
-                    return self._json({"error": "Wait for the compression to finish first - it would distort the timings."})
-                if BENCH["state"] == "running":
-                    return self._json({"error": "A benchmark is already running."})
-                BENCH.update(state="running", text="starting", done=0, total=0, error="", result=None)
-                BENCH["cancel"] = threading.Event()
-                threading.Thread(target=bench_run, args=(body,), daemon=True).start()
-                return self._json({"ok": True})
-            if path == "/api/benchstatus":
-                b = BENCH
-                return self._json({"state": b["state"], "text": b["text"], "done": b["done"], "total": b["total"],
-                                   "error": b["error"], "result": b["result"] if b["state"] == "done" else None})
-            if path == "/api/benchcancel":
-                BENCH["cancel"].set()
-                return self._json({"ok": True})
-            if path == "/api/benchpick":
-                files, found = bench_pick(str(body.get("folder") or ""), body.get("kind") or "image", 4)
-                return self._json({"files": files, "found": found})
             if path == "/api/dscan":
                 if DUP["state"] == "running":
                     return self._json({"error": "already running"})
-                if body.get("fromitems"):
-                    with LOCK:
-                        rows = [{"p": it["path"], "s": it["size"]} for it in ITEMS.values()]
-                    if not rows:
-                        return self._json({"error": "Scan your folders first."})
-                else:
-                    if RS["state"] != "done":
-                        return self._json({"error": "Scan first."})
-                    rows = list(RS["rows"])
+                with LOCK:
+                    rows = [{"p": it["path"], "s": it["size"]} for it in ITEMS.values()]
+                if not rows:
+                    return self._json({"error": "Scan your folders first."})
                 DUP.update(state="running", stage=1, done=0, total=0, bytes=0, sets=0, groups=[], error="", t0=time.time(), t1=0.0)
                 DUP["cancel"] = threading.Event()
                 threading.Thread(target=dup_run, args=(rows,), daemon=True).start()
@@ -646,16 +506,6 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": "that file is no longer there"})
                 err = open_path(it["path"])
                 return self._json({"error": err} if err else {"ok": True})
-            if path == "/api/openreports":
-                os.makedirs(REPORT_DIR, exist_ok=True)
-                if os.name == "nt":
-                    os.startfile(REPORT_DIR)  # noqa
-                return self._json({"path": REPORT_DIR})
-            if path == "/api/installhb":
-                try:
-                    return self._json({"path": install_handbrake()})
-                except Exception as e:  # noqa
-                    return self._json({"error": "Could not download HandBrakeCLI: %s\nGet it manually from handbrake.fr (Downloads > Command line) and put HandBrakeCLI.exe next to this program." % e})
             if path == "/api/ffinfo":
                 ff = find_ffmpeg()
                 out = {"path": ff, "handbrake": find_handbrake(), "version": ff_version(ff) if ff else "",
@@ -701,8 +551,6 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"settings": settings_save(body["set"]) if isinstance(body.get("set"), dict) else settings_load()})
                 except Exception as e:  # noqa
                     return self._json({"error": "Couldn't save settings: %s" % e})
-            if path == "/api/history":
-                return self._json({"rows": history_rows(), "counts": db_counts()})
             if path == "/api/preview":
                 with LOCK:
                     it = dict(ITEMS.get(body.get("id"), {})) if isinstance(body.get("id"), int) else {}
@@ -732,10 +580,6 @@ class H(BaseHTTPRequestHandler):
                         os.startfile(d)  # noqa
                     return self._json({"path": d})
                 return self._json({"error": "That folder no longer exists."})
-            if path == "/api/handbrake":
-                if body.get("path") is not None:
-                    HB_CUSTOM[0] = str(body["path"]).strip().strip('"')
-                return self._json({"path": find_handbrake()})
             if path == "/api/cancel":
                 JOB["cancel"].set()
                 return self._json({"ok": True})
@@ -757,57 +601,6 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/dismissrun":
                 db_dismiss(int(body.get("id", 0)))
                 return self._json({"ok": True})
-            if path == "/api/rscan":
-                if RS["state"] == "scanning":
-                    return self._json({"error": "a scan is already running"})
-                folders = [str(x).strip().strip('"') for x in body.get("folders", []) if str(x).strip()]
-                if not folders:
-                    return self._json({"error": "Add a folder first."})
-                rec = bool(body.get("recursive", True))
-                RS.update(state="scanning", phase="Listing files...", found=0, done=0, total=0, rows=[], folders=folders,
-                          outdir=str(body.get("outdir") or "").strip().strip('"'), cancel=threading.Event())
-                RS["est"].update(state="idle", result=None, error="")
-                LOG.info("report scan started: %s (subfolders=%s)", folders, rec)
-                threading.Thread(target=rs_run, args=(folders, rec, RS["outdir"]), daemon=True).start()
-                return self._json({"ok": True})
-            if path == "/api/rstatus":
-                return self._json(rs_status())
-            if path == "/api/rdata":
-                return self._json({"rows": RS["rows"], "folders": RS["folders"], "outdir": RS["outdir"]})
-            if path == "/api/rcancel":
-                RS["cancel"].set()
-                return self._json({"ok": True})
-            if path == "/api/restimate":
-                if RS["state"] != "done":
-                    return self._json({"error": "Scan first."})
-                if RS["est"]["state"] == "running":
-                    return self._json({"error": "an estimate is already running"})
-                RS["est"].update(state="running", done=0, total=0, msg="starting...", error="", result=None, cancel=threading.Event())
-                params = {"sample": body.get("sample", 40), "images": bool(body.get("images", True)),
-                          "videos": bool(body.get("videos", True)), "vtest": bool(body.get("vtest")),
-                          "vpresets": [str(k) for k in body.get("vpresets", [])]}
-                LOG.info("estimate started: %s", params)
-                threading.Thread(target=est_run, args=(params,), daemon=True).start()
-                return self._json({"ok": True})
-            if path == "/api/ecancel":
-                RS["est"]["cancel"].set()
-                return self._json({"ok": True})
-            if path == "/api/debug":
-                return self._json(debug_info())
-            if path == "/api/selftest":
-                return self._json({"checks": selftest()})
-            if path == "/api/clientlog":
-                LOG.error("browser error: %s | %s", str(body.get("msg"))[:500], str(body.get("stack"))[:1500])
-                return self._json({"ok": True})
-            if path == "/api/openlogs":
-                os.makedirs(LOG_DIR, exist_ok=True)
-                if os.name == "nt":
-                    os.startfile(LOG_DIR)  # noqa
-                return self._json({"path": LOG_DIR})
-            if path == "/api/quit":
-                self._json({"ok": True})
-                threading.Timer(0.3, lambda: os._exit(0)).start()
-                return
         except Exception as e:  # noqa
             LOG.exception("API %s failed", path)
             return self._json({"error": "%s (details in logs/squeezer.log)" % str(e)[:200]}, 500)

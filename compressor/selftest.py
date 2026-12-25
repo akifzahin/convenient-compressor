@@ -2,9 +2,7 @@
 import io
 import os
 import shutil
-import tempfile
-from .bench import bench_image_once
-from .core import BASE_DIR, HEIC_OK, Image, LOG, PRESETS
+from .core import BASE_DIR, HEIC_OK, Image, LOG
 from .ffmpeg import ff_encoders, ff_version, find_ffmpeg
 from .images import find_handbrake, hb_version, img_protect, psnr
 from .state import DB_LOCK, DB_PATH, LOG_PATH, _DB, db
@@ -83,18 +81,6 @@ def selftest():
 
     check("HEIC photos", heic)
     check("Phone-photo protection logic", prot)
-    def benchc():
-        d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
-        try:
-            p = os.path.join(d, "t.png")
-            Image.effect_noise((320, 240), 40).convert("RGB").save(p)
-            r = bench_image_once(p, PRESETS["balanced"], 4, d)
-            return r["size"] > 0 and r["psnr"] > 20, "%.2fs, %d bytes, %.1f dB" % (r["total"], r["size"], r["psnr"])
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-
-    check("Benchmark engine", benchc)
-
     def ffc():
         ff = find_ffmpeg()
         if not ff:

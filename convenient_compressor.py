@@ -20,38 +20,6 @@ if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "--turbo-hel
     helper_main(sys.argv[2], sys.argv[3])
     sys.exit(0)
 
-# ---- file/folder pickers run as a tiny separate process (tkinter likes the main thread) ----
-if __name__ == "__main__" and ("--pick" in sys.argv or "--pickfiles" in sys.argv):
-    try:
-        import tkinter as tk
-        from tkinter import filedialog
-    except Exception:
-        sys.exit(2)
-    root = tk.Tk()
-    root.withdraw()
-    try:
-        root.attributes("-topmost", True)
-    except Exception:
-        pass
-    if "--pickfiles" in sys.argv:
-        kind = sys.argv[sys.argv.index("--pickfiles") + 1]
-        if kind == "video":
-            ft = [("Videos", "*.mp4 *.mov *.mkv *.avi *.wmv *.m4v *.webm *.ts *.mts *.m2ts *.flv")]
-        else:
-            ft = [("Images", "*.png *.jpg *.jpeg *.bmp *.tif *.tiff")]
-        out = "\n".join(filedialog.askopenfilenames(title="Choose files", filetypes=ft + [("All files", "*.*")]))
-    else:
-        out = filedialog.askdirectory(title="Choose a folder", mustexist=True)
-    root.destroy()
-    if out:
-        if "--out" in sys.argv:
-            with open(sys.argv[sys.argv.index("--out") + 1], "wb") as _f:
-                _f.write(out.encode("utf-8"))
-        else:
-            sys.stdout.buffer.write(out.encode("utf-8"))
-            sys.stdout.buffer.flush()
-    sys.exit(0)
-
 from compressor.core import APP_DIR, APP_TITLE, FROZEN, LOG, _fatal, _pause
 from compressor.images import find_handbrake, install_handbrake
 from compressor.selftest import selftest

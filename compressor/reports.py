@@ -3,6 +3,7 @@ import csv
 import html as _html
 import io
 import os
+import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -219,3 +220,25 @@ def run_job(ids, preset, meta):
         keep_awake(False)
         JOB["running"] = False
         after_run(cancelled)
+
+
+def disk_warning(ids, outdir):
+    need = {}
+    for i in ids:
+        it = ITEMS[i]
+        folder = outdir or os.path.dirname(it["path"])
+        try:
+            dev = os.stat(folder).st_dev
+        except OSError:
+            continue
+        cur = need.setdefault(dev, [folder, 0.0])
+        cur[1] += it["size"] * (0.35 if it["kind"] == "image" else 0.6)
+    msgs = []
+    for folder, nb in need.values():
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError:
+            continue
+        if free < nb + 256 * 1024 * 1024:
+            msgs.append("%s has only %s free; this run may need up to about %s." % (folder, fmt_bytes(free), fmt_bytes(nb)))
+    return "\n".join(msgs)

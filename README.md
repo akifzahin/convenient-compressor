@@ -1,78 +1,108 @@
+<div align="center">
+
+<img src="frontend/public/favicon.png" alt="Convenient Compressor logo" width="112">
+
 # Convenient Compressor
 
-Shrink photos, screenshots and videos for cloud storage (Google Photos and similar) without visible quality loss. Everything runs on your own computer: nothing is uploaded anywhere.
+**Make your photos and videos smaller, without them looking worse.**
 
-Built for PS4/PS5 captures and Android phone media, but it works on any photos and videos.
+Built for PS4/PS5 captures and phone media. Everything runs on your own computer.
 
-## How it works
+[![CI](https://github.com/akifzahin/convenient-compressor/actions/workflows/ci.yml/badge.svg)](https://github.com/akifzahin/convenient-compressor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-blue.svg)
+![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776AB.svg)
 
-1. **Select** folders or files.
-2. **Report**: see what you have (by type, folder and year) and optionally start with the biggest files.
-3. **Options**: pick quality, the output format and where the smaller copies go. A live estimate shows how much you will save, and a before/after slider lets you check the quality on one of your own files.
-4. **Compress**: progress, time left and space freed so far.
-5. **Done**: where your files are, and an optional step that moves the originals to the Recycle Bin (each original is checked against its smaller copy first).
+[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Safety](#safety) · [Development](#development)
+
+</div>
+
+---
+
+## Why
+
+Game captures and phone videos fill up cloud storage quickly. This app makes smaller copies you can upload to
+Google Photos or anywhere else, and shows you the savings before you commit. Nothing is uploaded by the app.
 
 ## Features
 
-- **Photos** to WebP or JPEG using a quality ladder with a PSNR check. Original dates are kept.
-- **Videos** with FFmpeg as H.265 (HEVC) or H.264: fast NVIDIA mode, or smaller/smallest CPU modes. HandBrake is used as a fallback.
-- Protects Ultra HDR, Motion Photos and HDR / Dolby Vision files.
-- Resumable runs (`squeezer.db`), duplicate finder, history, speed test, light and dark theme.
-- The video tool (FFmpeg) is downloaded automatically the first time you add videos (about 90 MB, SHA-256 checked).
+| | |
+|---|---|
+| 🖼️ **Photos** | WebP or JPEG with a quality check on every file, optional resizing, original dates kept |
+| 🎬 **Videos** | H.265, H.264 or AV1, from 480p up to original resolution, with NVIDIA speed-up |
+| 🎯 **Simple goals** | Balanced, Smallest or Best quality, with every detail adjustable |
+| 👀 **See first** | Estimated savings and time, plus a before and after slider on your own file |
+| 📊 **Report** | Where the space goes, biggest files, duplicates |
+| 🛡️ **Protection** | Ultra HDR photos, Motion Photos and HDR videos are left alone by default |
+| ⚡ **Turbo scan** | Lists huge NTFS drives quickly (asks for permission once) |
+| ⏯️ **Resumable** | Pause, or stop and continue later. Finished files are skipped |
 
-## Run it
+## Quick start
 
-Requirements: Python 3.8 or newer and Pillow. Optional: pillow-heif for HEIC photos.
+**You need** Windows, [Python 3.8+](https://www.python.org/downloads/) (tick *Add python.exe to PATH*) and
+[Node.js 20+](https://nodejs.org/).
 
+```bash
+git clone https://github.com/akifzahin/convenient-compressor.git
+cd convenient-compressor
+pip install pillow
+cd frontend && npm install && cd ..
 ```
-py convenient_compressor.py
-```
 
-On Windows you can also double-click `run.bat`, which checks Python and installs Pillow.
+Then double-click **`scripts\dev.bat`**. It pulls the latest code, starts the app and opens it.
 
-### Build the interface (once)
+FFmpeg (for videos) is downloaded by the app the first time you need it. For `.heic` photos, also run
+`pip install pillow-heif`.
 
-The interface is a React app in `frontend/`. Node.js 20 or newer is needed.
+<details>
+<summary>Run without the development server</summary>
 
-```
+Build the interface once, then start the app with `run.bat`:
+
+```bash
 cd frontend
-npm install
 npm run build
 ```
 
-Python then serves `frontend/dist`. Without a build it shows the older "classic" interface.
+</details>
 
-### Develop the interface
+## How it works
 
-```
-# terminal 1 (from the project folder)
-$env:CC_DEV="1"; py convenient_compressor.py
-
-# terminal 2
-cd frontend
-npm run dev
+```mermaid
+flowchart LR
+    A[Select folders] --> B[Report] --> C[Options] --> D[Compress] --> E[Done]
 ```
 
-Open the address that `npm run dev` prints (http://localhost:5173). The page talks to the Python server on port 8765.
-
-### Optional app window
-
-`pip install pywebview`, then `py convenient_compressor.py --window` opens the app in its own window instead of the browser. In that window, files dropped onto the Select screen keep their paths. This mode is experimental.
-
-## Single .exe
-
-A PyInstaller build kit is planned for the React interface. The old kit builds the classic interface only.
-
-## Project layout
-
-- `convenient_compressor.py`: the whole backend (a small local web server, image and video engines, resume database).
-- `frontend/`: the React interface (Vite, TypeScript, Tailwind, shadcn/ui, Recharts).
+Smaller copies are new files, saved next to the originals or in a folder you choose.
 
 ## Safety
 
-- Originals are never touched until you choose to move them to the Recycle Bin, and each is verified first.
-- The server listens only on `127.0.0.1` and requires a per-run token.
+- Originals are never changed.
+- Removing them is a separate choice. Each copy is checked first, and originals go to the Recycle Bin.
+- Drives without a Recycle Bin (network and removable drives) keep their originals.
+- The app only listens on `127.0.0.1` and needs a secret that changes on every start.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest                      # backend tests
+cd frontend && npm run build          # type check and build
+```
+
+| Folder | What is in it |
+|---|---|
+| [`compressor/`](compressor) | Python backend: web server, photo and video engines |
+| [`frontend/`](frontend) | React interface (Vite, TypeScript, Tailwind, shadcn/ui) |
+| [`tests/`](tests) | Tests that run the real server and engine |
+| [`docs/`](docs/ARCHITECTURE.md) | How the pieces fit together |
+
+## Roadmap
+
+- [ ] Single `.exe`, no Python or Node.js needed
+- [ ] Phone mode over USB
+- [ ] Screenshots in this README
 
 ## License
 
-MIT
+[MIT](LICENSE)

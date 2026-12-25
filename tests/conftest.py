@@ -17,11 +17,11 @@ os.environ["CC_DATA_DIR"] = tempfile.mkdtemp(prefix="cc_test_data_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)  # so "import compressor" finds the package next to this tests folder
 
-from compressor import (bench, core, debug, delete, desktop, dups, estimate, ffmpeg as ffmpeg_mod, images,  # noqa: E402
-                        probe, profiles, reports, selftest, server, state)
+from compressor import (core, delete, desktop, dups, estimate, ffmpeg as ffmpeg_mod, images,  # noqa: E402
+                        probe, reports, selftest, server, state)
 from PIL import Image  # noqa: E402
 
-MODULES = [core, state, probe, ffmpeg_mod, images, reports, delete, estimate, debug, bench, dups, profiles,
+MODULES = [core, state, probe, ffmpeg_mod, images, reports, delete, estimate, dups,
            desktop, selftest, server]
 
 
@@ -68,7 +68,6 @@ def app(tmp_path, monkeypatch):
     patch_everywhere(monkeypatch, "DB_PATH", str(data / "squeezer.db"))
     patch_everywhere(monkeypatch, "SETTINGS_PATH", str(data / "settings.json"))
     patch_everywhere(monkeypatch, "REPORT_DIR", str(data / "reports"))
-    patch_everywhere(monkeypatch, "PROFILES_PATH", str(data / "profiles.json"))
     old = state._DB["con"]
     state._DB["con"] = None  # force a fresh database in the temp folder
     monkeypatch.setattr(server.H, "token", TOKEN, raising=False)

@@ -8,14 +8,14 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 - Restart the Python process after any backend change. Vite reloads the frontend by itself.
 - Check the frontend: `cd frontend && npm run build` (runs `tsc -b` then `vite build`). It must pass before committing.
 - Check the backend: `py -m pytest` (about 30 s). It must pass before committing.
-- Production: the backend serves `frontend/dist` and injects the per-run token. Without a build it falls back to the old classic UI at `/classic`.
+- Production: the backend serves `frontend/dist` and injects the per-run token. Without a build it shows a short page saying how to build.
 
 ## Layout
 - `convenient_compressor.py`: tiny start-up file (folder pickers, --selftest, calls main).
-- `compressor/`: the backend, one module per job: core (config, shared state), state (logging + SQLite), probe, ffmpeg, images, reports, delete, estimate, debug, bench, dups, profiles, desktop, selftest, server (HTTP API + main), classic_ui. Imports only go downwards, never in a circle.
+- `compressor/`: the backend, one module per job: core (config, shared state), state (logging + SQLite), probe, ffmpeg, images, reports, delete, estimate, special, dups, turbo, desktop, selftest, server (HTTP API + main). Imports only go downwards, never in a circle.
 - `tests/`: pytest tests that run the real server and engine against a temp data folder.
 - `frontend/src/app`: entry (`main.tsx`), `App.tsx` step router, `shell.tsx`, global CSS/theme.
-- `frontend/src/features/<name>`: one folder per screen (welcome, select, setup, report, options, progress, results, history, speed, settings) with feature-only components.
+- `frontend/src/features/<name>`: one folder per screen (welcome, select, setup, report, options, progress, results) with feature-only components.
 - `frontend/src/shared`: `ui/` (shadcn), `components/`, `hooks/`, `lib/` (api client, zustand store, formatters).
 - Import rule: `app` may import `features` and `shared`; `features` import `shared` only, never each other; `shared` imports nothing from `features`/`app`. Use the `@/` alias.
 
@@ -29,5 +29,5 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 
 ## Working rules
 - Small steps, one at a time. Keep copy-pastable, complete code.
-- Never force-push. The owner runs `git push`.
+- Claude may commit and push straight to `main`; CI must be green. Never force-push.
 

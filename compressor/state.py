@@ -264,15 +264,3 @@ def db_dismiss(rid):
             con.commit()
     except Exception:
         pass
-
-
-def db_counts():
-    con = db()
-    if con is None:
-        return {}
-    try:
-        with DB_LOCK:
-            return {"files": con.execute("SELECT COUNT(*) FROM files").fetchone()[0],
-                    "runs": con.execute("SELECT COUNT(*) FROM runs").fetchone()[0]}
-    except Exception:
-        return {}

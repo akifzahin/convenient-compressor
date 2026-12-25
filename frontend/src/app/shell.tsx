@@ -6,7 +6,6 @@ import { useApp, type Step } from "@/shared/lib/store";
 import { useTheme } from "@/shared/hooks/use-theme";
 import { Stepper } from "@/app/stepper"
 import { BackButton } from "@/shared/components/back-button"
-import logo from "@/shared/assets/logo.png";
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "select", label: "Select" },
@@ -38,7 +37,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const brand = (
     <>
-      <img src={logo} alt="" className="size-11 rounded-xl object-contain" />
+      <img src="/favicon.png" alt="" className="size-11 rounded-xl object-contain" />
       Convenient Compressor
     </>
   );

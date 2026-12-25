@@ -110,14 +110,7 @@ GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}
 # choices from the Options box (set by /api/start for each run)
 OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc", "maxside": 0, "recycle": False}
 BASE_DIR0 = DATA_DIR
-PROFILES_PATH = os.path.join(BASE_DIR0, "profiles.json")
 _EMPTY_SRC = {"folders": [], "files": [], "rec": True, "label": ""}
-DEFAULT_PROFILES = {
-    "PS5 screenshots": {"preset": "balanced", "opts": {"protect": True, "meta": "keep"}, "image": dict(_EMPTY_SRC)},
-    "PS5 videos": {"vpreset": "gameplay", "opts": {"gpu": True, "protect": True}, "video": dict(_EMPTY_SRC)},
-    "Phone photos": {"preset": "balanced", "opts": {"protect": True, "min_img_kb": 300, "meta": "keep"}, "image": dict(_EMPTY_SRC)},
-    "Phone videos": {"vpreset": "balanced", "opts": {"protect": True, "gpu": True, "min_vmbps": 6}, "video": dict(_EMPTY_SRC)},
-}
 REPORT_DIR = os.path.join(DATA_DIR, "reports")
 RUNS = {}  # run id -> metadata for the report
 RUN_ID = [0]
