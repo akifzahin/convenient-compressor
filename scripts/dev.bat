@@ -1,3 +1,4 @@
+git pull --ff-only
 @echo off
 cd /d "%~dp0.."
 start "Compressor backend (Python)" cmd /k "set CC_DEV=1&& py convenient_compressor.py"
