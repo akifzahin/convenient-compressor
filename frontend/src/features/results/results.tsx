@@ -6,11 +6,12 @@ import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { api, type DeleteResp } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
+import { ShutdownNotice } from "@/features/results/shutdown-notice"
 
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
 
 export function Results() {
-  const { results, outDirUsed, allItems, recycled, reset, patch } = useApp()
+  const { results, outDirUsed, allItems, recycled, more, reset, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
   const [delDone, setDelDone] = useState(false)
@@ -69,6 +70,8 @@ export function Results() {
       <p className="mt-2 mb-6 text-muted-foreground">
         {cancelled ? "Finished files are remembered, so you can run it again later." : "Your smaller copies are ready."}
       </p>
+
+      {more.after === "shutdown" && !cancelled && <ShutdownNotice />}
 
       <Card>
         <CardContent className="space-y-6">

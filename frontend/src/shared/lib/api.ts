@@ -37,6 +37,7 @@ export interface StatusResp {
   results: ResultItem[]
   cur: Cur | null
   paused: boolean
+  shutdown?: boolean
   recycled?: Recycled | null
 }
 
