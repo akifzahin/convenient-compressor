@@ -40,7 +40,7 @@ interface View {
 }
 
 const bytesOf = (list: Entry[]) => list.reduce((s, e) => s + e.item.size, 0)
-const pct = (share: number) => (share < 0.01 ? "<1%" : share < 1 && share > 0.99 ? "over 99%" : Math.round(share * 100) + "%")
+const pct = (share: number) => (share < 0.01 ? "<1%" : share < 1 && share > 0.99 ? ">99%" : Math.round(share * 100) + "%")
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
 
 // Splits every path once and drops the part all files share.
