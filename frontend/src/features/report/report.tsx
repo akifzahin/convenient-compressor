@@ -59,7 +59,7 @@ export function Report() {
       <div className="mt-10 space-y-5">
         <SpaceMap key={all.length} items={all} onPick={pick} />
         <div className="grid gap-5 md:grid-cols-2">
-          <BigFiles items={all} />
+          <BigFiles items={all} onPick={pick} />
           <TimelineGrid items={all} />
         </div>
       </div>

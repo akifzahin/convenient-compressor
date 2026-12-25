@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
-import { Eye, Film, Flame, Package, type LucideIcon } from "lucide-react"
+import { Film, Flame, Package, type LucideIcon } from "lucide-react"
+import { FileActions } from "@/features/report/file-actions"
 import { Button } from "@/shared/ui/button"
-import { api, type Item } from "@/shared/lib/api"
+import type { Item } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
 
 const MB = 1024 * 1024
@@ -27,20 +28,14 @@ function buildGroups(items: Item[]): Group[] {
 
 function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], title: string) => void }) {
   const [limit, setLimit] = useState(50)
-  const [msg, setMsg] = useState("")
   const max = group.items[0].size || 1
   const shown = group.items.slice(0, limit)
   const { Icon } = group
 
-  const view = async (id: number) => {
-    const r = await api<{ error?: string }>("/api/openfile", { id })
-    setMsg(r.error ?? "")
-  }
-
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-data/15 text-data">
           <Icon className="size-5" />
         </div>
         <div className="min-w-40 flex-1">
@@ -65,21 +60,14 @@ function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], titl
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{f.name}</div>
               <div className="mt-1.5 h-1.5 rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(3, (f.size / max) * 100)}%` }} />
+                <div className="h-full rounded-full bg-data" style={{ width: `${Math.max(3, (f.size / max) * 100)}%` }} />
               </div>
             </div>
             <span className="w-20 text-right text-sm tabular-nums text-muted-foreground">{fmt(f.size)}</span>
-            <Button variant="ghost" size="sm" className="size-8 px-0" title="Open this file" aria-label={`View ${f.name}`} onClick={() => void view(f.id)}>
-              <Eye className="size-4" />
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => onPick([f], f.name)}>
-              Compress this
-            </Button>
+            <FileActions file={f} onPick={onPick} />
           </li>
         ))}
       </ul>
-
-      {msg && <p className="mt-1 text-sm text-destructive">{msg}</p>}
     </div>
   )
 }

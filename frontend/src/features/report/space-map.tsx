@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { ChevronRight, FolderOpen } from "lucide-react"
+import { ArrowLeft, ChevronRight, FolderOpen } from "lucide-react"
 import { ReportCard } from "@/features/report/report-card"
 import { squarify } from "@/features/report/squarify"
 import type { Item } from "@/shared/lib/api"
@@ -12,12 +12,12 @@ const HEIGHT = 260
 const FLOOR = 0.04 // every tile gets at least this share of the map, so small things can still be clicked
 const TOP = 7
 
-// The hotter the colour, the bigger the share of what you are looking at.
+// The darker the green, the bigger the share of what you are looking at.
 const SCALE = [
-  { from: 0.25, label: "over 25%", bg: "#b91c1c", fg: "#ffffff" },
-  { from: 0.1, label: "10 to 25%", bg: "#ea580c", fg: "#ffffff" },
-  { from: 0.04, label: "4 to 10%", bg: "#fbbf24", fg: "#1d1030" },
-  { from: 0, label: "under 4%", bg: "#fef3c7", fg: "#1d1030" },
+  { from: 0.25, label: "over 25%", bg: "#14532d", fg: "#ffffff" },
+  { from: 0.1, label: "10 to 25%", bg: "#15803d", fg: "#ffffff" },
+  { from: 0.04, label: "4 to 10%", bg: "#4ade80", fg: "#052e16" },
+  { from: 0, label: "under 4%", bg: "#bbf7d0", fg: "#052e16" },
 ]
 const colourOf = (share: number) => SCALE.find((s) => share >= s.from) ?? SCALE[SCALE.length - 1]
 
@@ -99,7 +99,8 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
   const view = stack[stack.length - 1]
   const shown = useMemo(() => tilesOf(view), [view])
   const total = shown.reduce((s, t) => s + t.bytes, 0) || 1
-  const max = shown[0]?.bytes || 1
+  // the "smaller folders" row can be the biggest of all, so it counts too
+  const max = Math.max(1, ...shown.map((t) => t.bytes))
   const tiles = useMemo(
     () => squarify(shown.map((t) => ({ ...t, value: Math.max(t.bytes, total * FLOOR) })), { x: 0, y: 0, w: width, h: HEIGHT }),
     [shown, total, width],
@@ -119,7 +120,12 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
 
   return (
     <ReportCard title="Where the space goes">
-      <nav aria-label="Folder level" className="-mt-2 mb-1 flex flex-wrap items-center gap-1 text-sm">
+      <nav aria-label="Folder level" className="-mt-2 mb-1 flex min-h-8 flex-wrap items-center gap-1 text-sm">
+        {inner.length > 0 && (
+          <Button variant="ghost" size="sm" className="mr-1 size-8 px-0" title="Back one folder" aria-label="Back one folder" onClick={() => goTo(inner.length - 1)}>
+            <ArrowLeft className="size-4" />
+          </Button>
+        )}
         {stack.map((v, i) => (
           <span key={i} className="flex items-center gap-1">
             {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground" />}
@@ -134,7 +140,7 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
         ))}
       </nav>
       <p className="mb-3 text-sm text-muted-foreground">
-        {fmt(total)} in {count(view.entries.length, "file")}. Bigger and redder means more space. Double-click a folder to look inside.
+        {fmt(total)} in {count(view.entries.length, "file")}. Bigger and darker green means more space. Double-click a folder to look inside.
       </p>
 
       <div ref={ref} className="relative w-full" style={{ height: HEIGHT }}>

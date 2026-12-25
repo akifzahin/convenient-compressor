@@ -460,13 +460,13 @@ export function Duplicates({ totalBytes, onRemoved }: { totalBytes: number; onRe
         <div className="page-in mt-5 space-y-4">
           <div className="rounded-xl bg-muted p-5">
             <div className="flex flex-wrap items-baseline gap-x-3">
-              <span className="display text-4xl font-extrabold text-primary tabular-nums">{fmt(wasted)}</span>
+              <span className="display text-4xl font-extrabold text-data tabular-nums">{fmt(wasted)}</span>
               <span className="text-muted-foreground">
                 are extra copies{totalBytes > 0 && `, ${share < 1 ? "under 1%" : Math.round(share) + "%"} of the ${fmt(totalBytes)} you scanned`}
               </span>
             </div>
             <div className="relative mt-3 h-2.5 overflow-hidden rounded-full bg-[repeating-linear-gradient(135deg,var(--muted)_0_8px,transparent_8px_16px)] ring-1 ring-border">
-              <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: Math.max(1.5, share) + "%" }} />
+              <div className="absolute inset-y-0 left-0 rounded-full bg-data" style={{ width: Math.max(1.5, share) + "%" }} />
             </div>
             <div className="mt-2 text-sm text-muted-foreground">
               {groups.length.toLocaleString()} sets of identical files, {extra.toLocaleString()} extra cop{extra === 1 ? "y" : "ies"}

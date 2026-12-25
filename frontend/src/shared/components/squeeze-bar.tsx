@@ -19,14 +19,14 @@ export function SqueezeBar({
       <div className="relative h-12 overflow-hidden rounded-xl bg-[repeating-linear-gradient(135deg,var(--muted)_0_8px,transparent_8px_16px)] ring-1 ring-border">
         <div
           className={cn(
-            "absolute inset-y-0 left-0 rounded-xl bg-primary transition-[width] duration-700 ease-out motion-reduce:transition-none",
+            "absolute inset-y-0 left-0 rounded-xl bg-data transition-[width] duration-700 ease-out motion-reduce:transition-none",
             !known && "animate-pulse opacity-40",
           )}
           style={{ width: keep + "%" }}
         />
       </div>
       <div className="mt-2 flex justify-between text-sm">
-        <span className="font-semibold text-primary">{known ? `${fmt(remaining)} after` : "Working it out..."}</span>
+        <span className="font-semibold text-data">{known ? `${fmt(remaining)} after` : "Working it out..."}</span>
         <span className="text-muted-foreground">{fmt(before)} before</span>
       </div>
     </div>

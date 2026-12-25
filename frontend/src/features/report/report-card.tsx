@@ -9,5 +9,5 @@ export function ReportCard({ title, children }: { title: string; children: React
   )
 }
 
-// A purple tint that works in light and dark mode. 100 = full purple, lower = paler.
-export const tint = (percent: number) => `color-mix(in srgb, var(--primary) ${percent}%, var(--card))`
+// A green shade for charts that works in light and dark mode. 100 = full green, lower = paler.
+export const tint = (percent: number) => `color-mix(in srgb, var(--data) ${percent}%, var(--card))`
