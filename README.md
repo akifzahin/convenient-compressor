@@ -6,7 +6,7 @@
 
 **Make your photos and videos smaller, without them looking worse.**
 
-Built for PS4/PS5 captures and phone media. Everything runs on your own computer.
+For the screenshots, photos and videos that pile up on your drives. Everything runs on your own computer.
 
 [![CI](https://github.com/akifzahin/convenient-compressor/actions/workflows/ci.yml/badge.svg)](https://github.com/akifzahin/convenient-compressor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -21,8 +21,11 @@ Built for PS4/PS5 captures and phone media. Everything runs on your own computer
 
 ## Why
 
-Game captures and phone videos fill up cloud storage quickly. This app makes smaller copies you can upload to
-Google Photos or anywhere else, and shows you the savings before you commit. Nothing is uploaded by the app.
+My drives were filling up with photos and videos, and I couldn't find an easy tool to shrink them. I also wanted
+to learn how compression actually works. So I built my own.
+
+It makes smaller copies you can keep or upload anywhere, shows you the savings before you commit, and never
+uploads anything itself.
 
 ## Screenshots
 
@@ -106,11 +109,6 @@ cd frontend && npm run build          # type check and build
 | [`frontend/`](frontend) | React interface (Vite, TypeScript, Tailwind, shadcn/ui) |
 | [`tests/`](tests) | Tests that run the real server and engine |
 | [`docs/`](docs/ARCHITECTURE.md) | How the pieces fit together |
-
-## Roadmap
-
-- [ ] Single `.exe`, no Python or Node.js needed
-- [ ] Phone mode over USB
 
 ## License
 

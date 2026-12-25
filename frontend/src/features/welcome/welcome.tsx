@@ -11,7 +11,7 @@ const POINTS = [
   { icon: Lock, title: "Nothing leaves your PC", text: "No uploads and no account. Everything runs on your own computer." },
   { icon: ShieldCheck, title: "Originals stay safe", text: "You get smaller copies. Originals are only touched when you say so." },
   { icon: Eye, title: "See the savings first", text: "Preview the size and the quality before anything is compressed." },
-  { icon: Images, title: "Photos, screenshots, videos", text: "Game clips, phone photos and HDR pictures are all handled." },
+  { icon: Images, title: "Photos, screenshots, videos", text: "Screen captures, phone photos, videos and HDR pictures are all handled." },
 ]
 
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])

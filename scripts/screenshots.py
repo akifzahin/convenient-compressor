@@ -41,11 +41,11 @@ def stamp(path):
 
 def make_files(base):
     """Returns the folder. Real small files to compress, plus empty big ones so the report looks lived-in."""
-    real, big = os.path.join(base, "PS5 captures"), os.path.join(base, "Old recordings")
+    real, big = os.path.join(base, "Holiday photos"), os.path.join(base, "Old videos")
     os.makedirs(real)
     os.makedirs(big)
     for n in range(12):
-        p = os.path.join(real, "screenshot_%02d.png" % (n + 1))
+        p = os.path.join(real, "photo_%02d.png" % (n + 1))
         scene(p)
         stamp(p)
     for n in range(2):
@@ -54,7 +54,7 @@ def make_files(base):
                         "-t", "6", "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", p], check=True)
         stamp(p)
     for n, mb in enumerate((2400, 1700, 1250, 820, 690, 540, 410, 300, 220, 160)):
-        p = os.path.join(big, "gameplay_%02d.mp4" % (n + 1))
+        p = os.path.join(big, "video_%02d.mp4" % (n + 1))
         with open(p, "wb") as f:
             f.truncate(mb * 1024 * 1024)
         stamp(p)
@@ -66,7 +66,7 @@ LOAD = """async (folder) => {
     headers: { "Content-Type": "application/json", "X-Token": "dev" }, body: JSON.stringify(body) }).then((r) => r.json())
   const res = await post("/api/scan", { kind: "both", folders: [folder], recursive: true })
   const all = {}, real = {}
-  for (const i of res.items) { all[i.id] = i; if (i.path.includes("PS5 captures")) real[i.id] = i }
+  for (const i of res.items) { all[i.id] = i; if (i.path.includes("Holiday photos")) real[i.id] = i }
   window.__demo = { all, real }
   sessionStorage.setItem("cc-state-v1", JSON.stringify({ step: "report", folders: [folder], items: all, allItems: all }))
   return Object.keys(all).length
@@ -74,7 +74,7 @@ LOAD = """async (folder) => {
 
 REAL_ONLY = """() => {
   const s = JSON.parse(sessionStorage.getItem("cc-state-v1"))
-  s.items = Object.fromEntries(Object.entries(s.allItems).filter(([, i]) => i.path.includes("PS5 captures")))
+  s.items = Object.fromEntries(Object.entries(s.allItems).filter(([, i]) => i.path.includes("Holiday photos")))
   s.step = "options"
   sessionStorage.setItem("cc-state-v1", JSON.stringify(s))
 }"""
@@ -83,7 +83,7 @@ REAL_ONLY = """() => {
 def main():
     os.makedirs(OUT, exist_ok=True)
     work = tempfile.mkdtemp(prefix="cc_shots_")
-    files = make_files(os.path.join(work, "Captures"))
+    files = make_files(os.path.join(work, "My media"))
     env = dict(os.environ, CC_DEV="1", CC_DATA_DIR=os.path.join(work, "data"))
     app = subprocess.Popen([sys.executable, os.path.join(ROOT, "convenient_compressor.py")], env=env)
     try:
