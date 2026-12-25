@@ -13,3 +13,4 @@ ffmpeg/
 *.part
 .env
 .pytest_cache/
+e2e/failures/

@@ -8,6 +8,7 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 - Restart the Python process after any backend change. Vite reloads the frontend by itself.
 - Check the frontend: `cd frontend && npm run build` (runs `tsc -b` then `vite build`). It must pass before committing.
 - Check the backend: `py -m pytest` (about 30 s). It must pass before committing.
+- Click-through tests: `py -m pytest e2e` (Playwright, needs a built frontend). CI runs them on every push; add one when you add a screen or option.
 - Production: the backend serves `frontend/dist` and injects the per-run token. Without a build it shows a short page saying how to build.
 
 ## Layout

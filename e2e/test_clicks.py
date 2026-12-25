@@ -1,0 +1,141 @@
+"""Clicks through the app like a user and checks the files that come out."""
+import hashlib
+import json
+import re
+import subprocess
+
+import pytest
+from PIL import Image
+from playwright.sync_api import expect
+
+
+def snapshot(folder):
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir() if p.is_file()}
+
+
+def button(page, name):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+def to_options(page, folder):
+    button(page, "Start").click()
+    page.get_by_text("Paste a folder path instead").click()
+    box = page.get_by_placeholder("Paste a folder path and press Enter")
+    box.fill(str(folder))
+    box.press("Enter")
+    button(page, "Continue").click()
+    expect(page.get_by_text("Here's what we found")).to_be_visible(timeout=90000)
+    button(page, "Continue").click()
+    expect(button(page, "Compress now")).to_be_visible()
+
+
+def open_row(page, name):
+    page.get_by_role("button", name=re.compile("^" + name)).click()
+
+
+def card(page, title):
+    return page.get_by_role("radio", name=re.compile("^" + re.escape(title)))
+
+
+def compress(page):
+    button(page, "Compress now").click()
+    expect(page.get_by_text("Squeezed.")).to_be_visible(timeout=240000)
+
+
+def new_files(folder, before, extensions):
+    return sorted(p for p in folder.iterdir() if p.name not in before and p.suffix.lower() in extensions)
+
+
+def streams(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
+                         check=True, capture_output=True, text=True).stdout
+    return {s["codec_type"]: s for s in json.loads(out)["streams"]}
+
+
+def test_whole_flow_keeps_originals(page, media):
+    before = snapshot(media)
+    to_options(page, media)
+    compress(page)
+    after = snapshot(media)
+    assert {name: after.get(name) for name in before} == before, "an original was changed or removed"
+    assert len(new_files(media, before, {".webp"})) == 2
+    assert len(new_files(media, before, {".mp4"})) == 1
+    expect(page.get_by_text("files compressed")).to_be_visible()
+
+
+@pytest.mark.parametrize("fmt, size, extension, width", [
+    ("WebP", "Original size", ".webp", 2400),
+    ("JPEG", "Longest side up to 1920 px", ".jpg", 1920),
+])
+def test_photo_choices(page, media, fmt, size, extension, width):
+    before = snapshot(media)
+    to_options(page, media)
+    open_row(page, "Photos")
+    card(page, fmt).click()
+    page.get_by_label("Photo size").select_option(label=size)
+    compress(page)
+    made = new_files(media, before, {extension})
+    assert len(made) == 2
+    with Image.open(made[0]) as im:
+        assert im.width == width
+
+
+@pytest.mark.parametrize("codec, resolution, sound, want_codec, want_height, want_sound", [
+    ("H.265", "480p", "Keep as it is", "hevc", 480, True),
+    ("H.264", "Original", "Remove the sound", "h264", 720, False),
+    ("AV1", "720p", "Make it smaller", "av1", 720, True),
+])
+def test_video_choices(page, media, codec, resolution, sound, want_codec, want_height, want_sound):
+    before = snapshot(media)
+    to_options(page, media)
+    open_row(page, "Videos")
+    page.get_by_label("Resolution").select_option(label=resolution)
+    page.get_by_label("Sound").select_option(label=sound)
+    expect(card(page, codec)).to_be_enabled(timeout=60000)
+    card(page, codec).click()
+    compress(page)
+    made = new_files(media, before, {".mp4"})
+    assert len(made) == 1
+    found = streams(made[0])
+    assert found["video"]["codec_name"] == want_codec
+    assert found["video"]["height"] == want_height
+    assert ("audio" in found) == want_sound
+
+
+def test_save_to_another_folder(page, media, tmp_path):
+    before = snapshot(media)
+    out = tmp_path / "smaller"
+    to_options(page, media)
+    open_row(page, "Save to")
+    card(page, "A folder I pick").click()
+    page.get_by_placeholder("Folder for the smaller copies").fill(str(out))
+    compress(page)
+    assert snapshot(media) == before
+    assert len(list(out.iterdir())) == 3
+
+
+def test_saying_no_to_removing_originals_does_nothing(page, media):
+    before = snapshot(media)
+    to_options(page, media)
+    button(page, "Move originals to Recycle Bin").click()
+    asked = []
+
+    def say_no(dialog):
+        asked.append(dialog.message)
+        dialog.dismiss()
+
+    page.on("dialog", say_no)
+    button(page, "Compress now").click()
+    page.wait_for_timeout(2000)
+    assert asked and "Recycle Bin" in asked[0]
+    expect(button(page, "Compress now")).to_be_visible()
+    assert snapshot(media) == before
+
+
+def test_reload_and_back(page, media):
+    to_options(page, media)
+    page.wait_for_timeout(1000)  # the app saves its place a moment after each change
+    page.reload()
+    expect(button(page, "Compress now")).to_be_visible()
+    button(page, "Back").click()
+    expect(page.get_by_text("Here's what we found")).to_be_visible()
