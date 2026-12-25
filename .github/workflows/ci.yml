@@ -62,7 +62,7 @@ jobs:
           npm ci
           npm run build
       - name: Install FFmpeg
-        run: choco install ffmpeg -y --no-progress
+        run: choco install ffmpeg-full -y --no-progress  # the full build has the AV1 encoder
       - name: Install Python packages and the browser
         run: |
           python -m pip install -r e2e/requirements.txt

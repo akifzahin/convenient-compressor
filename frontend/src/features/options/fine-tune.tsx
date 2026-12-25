@@ -107,7 +107,7 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
     { value: "cpu", title: "Smaller files", hint: "Processor, medium speed" },
     { value: "slow", title: "Smallest files", hint: "Processor, slow, best for archiving" },
   ]
-  const codecs = VCODECS.map((c) => (c.value === "av1" ? { ...c, disabled: !ff?.av1 } : c))
+  const codecs = VCODECS.map((c) => (c.value === "av1" && !ff?.av1 ? { ...c, hint: "Needs the full version of FFmpeg", disabled: true } : c))
 
   const protectBox = (what: string) => (
     <label className="flex items-start gap-2.5 text-sm">
