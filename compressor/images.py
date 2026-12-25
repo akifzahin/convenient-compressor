@@ -10,7 +10,7 @@ import threading
 import time
 from collections import namedtuple
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from .core import APP_DIR, Cancelled, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
+from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
@@ -62,7 +62,7 @@ def _turbo_roots(roots, exts, add, kind_of, prog, cancel):
     batch = secrets.token_hex(8)  # folders on the same drive in this scan share one read of the file table
     for r in roots:
         try:
-            found = list_folder(r, exts, SKIP_DIRS, prog, cancel, batch)
+            found = list_folder(r, exts, SKIP_DIRS, prog, cancel, batch, keep=os.path.join(DATA_DIR, "turbo"))
         except TurboCancelled:
             raise Cancelled()
         except TurboOff as e:

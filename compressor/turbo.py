@@ -8,6 +8,7 @@ exits when the app closes.
 This file uses only the standard library so it can also run on its own as the helper.
 """
 
+import gzip
 import json
 import os
 import secrets
@@ -156,9 +157,7 @@ def read_table(read_at, exts, progress=None):
     progress(done, total) is called between chunks; it may raise to stop the scan.
     """
     cluster, record, runs, total = _mft_layout(read_at)
-    suffixes = tuple(e.lower() for e in exts)
-    names, sizes, times, dirs = {}, {}, {}, set()
-    unpack = struct.unpack_from
+    table = {"suffixes": tuple(e.lower() for e in exts), "names": {}, "sizes": {}, "times": {}, "dirs": set(), "ext": {}}
     done, number = 0, 0
     for lcn, count in runs:
         offset, left = lcn * cluster, min(count * cluster, total - done)
@@ -170,41 +169,8 @@ def read_table(read_at, exts, progress=None):
                 if buf[p:p + 4] != b"FILE" or not buf[p + 0x16] & 1:
                     continue
                 rec = bytearray(buf[p:p + record])
-                if not _fix(rec):
-                    continue
-                base = unpack("<Q", rec, 0x20)[0] & RECORD_MASK
-                key = base or me
-                if not base and rec[0x16] & 2:
-                    dirs.add(key)
-                split = bool(base)  # this file's details are spread over several records
-                is_dir = bool(rec[0x16] & 2)
-                wanted = False
-                size = mtime = None
-                for kind, pos, length in _attrs(rec):
-                    if kind == 0x10:
-                        v = pos + unpack("<H", rec, pos + 0x14)[0]
-                        mtime = (unpack("<Q", rec, v + 8)[0] - _EPOCH) // 10000000
-                    elif kind == 0x20:
-                        split = True
-                    elif kind == 0x30:
-                        v = pos + unpack("<H", rec, pos + 0x14)[0]
-                        if rec[v + 0x41] == 2:  # the old 8.3 short name
-                            continue
-                        name = rec[v + 0x42:v + 0x42 + 2 * rec[v + 0x40]].decode("utf-16-le", "replace")
-                        match = name.lower().endswith(suffixes)
-                        if match or is_dir or split:
-                            wanted = wanted or match
-                            names.setdefault(key, []).append((unpack("<Q", rec, v)[0] & RECORD_MASK, name))
-                    elif kind == 0x80 and not rec[pos + 9]:
-                        if not rec[pos + 8]:
-                            size = unpack("<I", rec, pos + 0x10)[0]
-                        elif not unpack("<Q", rec, pos + 0x10)[0]:
-                            size = unpack("<Q", rec, pos + 0x30)[0]
-                if wanted or split:
-                    if size is not None:
-                        sizes[key] = size
-                    if mtime is not None:
-                        times[key] = mtime
+                if _fix(rec):
+                    _add(table, me, rec)
             offset += step
             left -= step
             done += step
@@ -212,7 +178,89 @@ def read_table(read_at, exts, progress=None):
                 progress(done, total)
         if done >= total:
             break
-    return {"suffixes": suffixes, "names": names, "sizes": sizes, "times": times, "dirs": dirs}
+    return table
+
+
+def _add(table, me, rec):
+    """Puts what one in-use file record says into the table."""
+    unpack = struct.unpack_from
+    base = unpack("<Q", rec, 0x20)[0] & RECORD_MASK
+    key = base or me
+    if base:
+        table["ext"].setdefault(base, set()).add(me)
+    elif rec[0x16] & 2:
+        table["dirs"].add(key)
+    split = bool(base)  # this file's details are spread over several records
+    is_dir = bool(rec[0x16] & 2)
+    wanted = False
+    size = mtime = None
+    for kind, pos, length in _attrs(rec):
+        if kind == 0x10:
+            v = pos + unpack("<H", rec, pos + 0x14)[0]
+            mtime = (unpack("<Q", rec, v + 8)[0] - _EPOCH) // 10000000
+        elif kind == 0x20:
+            split = True
+        elif kind == 0x30:
+            v = pos + unpack("<H", rec, pos + 0x14)[0]
+            if rec[v + 0x41] == 2:  # the old 8.3 short name
+                continue
+            name = rec[v + 0x42:v + 0x42 + 2 * rec[v + 0x40]].decode("utf-16-le", "replace")
+            match = name.lower().endswith(table["suffixes"])
+            if match or is_dir or split:
+                wanted = wanted or match
+                table["names"].setdefault(key, []).append((unpack("<Q", rec, v)[0] & RECORD_MASK, name))
+        elif kind == 0x80 and not rec[pos + 9]:
+            if not rec[pos + 8]:
+                size = unpack("<I", rec, pos + 0x10)[0]
+            elif not unpack("<Q", rec, pos + 0x10)[0]:
+                size = unpack("<Q", rec, pos + 0x30)[0]
+    if wanted or split:
+        if size is not None:
+            table["sizes"][key] = size
+        if mtime is not None:
+            table["times"][key] = mtime
+
+
+class Stale(Exception):
+    """The kept table can't be brought up to date; read the whole drive again."""
+
+
+def update_table(read_at, table, changed):
+    """Reads only the records of the changed files and folders, and corrects the table."""
+    cluster, record, runs, total = _mft_layout(read_at)
+
+    def load(number):
+        if (number + 1) * record > total:
+            return None
+        rec = _read_record(read_at, runs, cluster, record, number)
+        return rec if rec[:4] == b"FILE" and rec[0x16] & 1 and _fix(rec) else None
+
+    for key in changed:
+        for part in ("names", "sizes", "times", "ext"):
+            table[part].pop(key, None)
+        table["dirs"].discard(key)
+    for key in changed:
+        rec = load(key)
+        if rec is None or struct.unpack_from("<Q", rec, 0x20)[0] & RECORD_MASK:
+            continue  # deleted, or now only a part of another file
+        _add(table, key, rec)
+        for kind, pos, length in _attrs(rec):
+            if kind != 0x20:
+                continue
+            if rec[pos + 8]:  # a very scattered file: not worth following
+                raise Stale()
+            alist = bytes(_value(rec, pos))
+            others, p = set(), 0
+            while p + 0x18 <= len(alist):
+                step = struct.unpack_from("<H", alist, p + 4)[0]
+                if step < 0x18:
+                    break
+                others.add(struct.unpack_from("<Q", alist, p + 0x10)[0] & RECORD_MASK)
+                p += step
+            for number in others - {key}:
+                extra = load(number)
+                if extra is not None and struct.unpack_from("<Q", extra, 0x20)[0] & RECORD_MASK == key:
+                    _add(table, number, extra)
 
 
 def list_under(table, target, skip_dirs=()):
@@ -266,11 +314,13 @@ def scan_volume(read_at, target, exts, skip_dirs=(), progress=None):
 
 # ---------------------------------------------------------------- keeping the table
 
-_TABLES = {}  # drive letter -> the last table read from it. Lives as long as the helper (one app session).
+_TABLES = {}  # drive letter -> the last table read from it, while the helper runs
+MAX_CHANGES = 100000  # beyond this, reading everything again is just as quick
+_PACK_VERSION = 1
 
 
-def change_stamp(drive):
-    """Changes whenever anything on the drive changes (the NTFS change journal). None if unknown."""
+def _journal_call(drive, code, request, size):
+    """One change-journal request to Windows. Returns the answer, or None."""
     if os.name != "nt":
         return None
     import ctypes
@@ -286,34 +336,123 @@ def change_stamp(drive):
     if handle == wintypes.HANDLE(-1).value:
         return None
     try:
-        out = ctypes.create_string_buffer(80)
+        out = ctypes.create_string_buffer(size)
         got = wintypes.DWORD()
-        # FSCTL_QUERY_USN_JOURNAL: journal id, first entry, next entry
-        if not kernel.DeviceIoControl(handle, 0x000900F4, None, 0, out, len(out), ctypes.byref(got), None) or got.value < 24:
+        if not kernel.DeviceIoControl(handle, code, request, len(request) if request else 0, out, size, ctypes.byref(got), None):
             return None
-        journal, _first, following = struct.unpack_from("<Qqq", out.raw)
-        return (journal, following)
+        return out.raw[:got.value]
     finally:
         kernel.CloseHandle(handle)
 
 
-def _table_for(drive, exts, batch, progress):
-    """The table for a drive. Reused within one scan, and later only if nothing on the drive changed."""
+def change_stamp(drive):
+    """Changes whenever anything on the drive changes (the NTFS change journal). None if unknown."""
+    out = _journal_call(drive, 0x000900F4, None, 80)  # FSCTL_QUERY_USN_JOURNAL
+    if not out or len(out) < 24:
+        return None
+    journal, _first, following = struct.unpack_from("<Qqq", out)
+    return (journal, following)
+
+
+def parse_journal(data):
+    """One block of journal entries -> (where to continue, record numbers that changed)."""
+    following = struct.unpack_from("<q", data)[0]
+    changed, pos = set(), 8
+    while pos + 16 <= len(data):
+        length, major = struct.unpack_from("<IH", data, pos)
+        if length < 16:
+            break
+        if major == 2:
+            changed.add(struct.unpack_from("<Q", data, pos + 8)[0] & RECORD_MASK)
+        pos += length
+    return following, changed
+
+
+def read_changes(drive, journal, start, end):
+    """Record numbers changed between two journal positions, or None if Windows no longer has them."""
+    changed = set()
+    while start < end:
+        request = struct.pack("<qIIQQQ", start, 0xFFFFFFFF, 0, 0, 0, journal)
+        data = _journal_call(drive, 0x000900BB, request, 1 << 16)  # FSCTL_READ_USN_JOURNAL
+        if data is None or len(data) < 8:
+            return None
+        following, found = parse_journal(data)
+        changed |= found
+        if len(changed) > MAX_CHANGES:
+            return None
+        if following <= start:
+            break
+        start = following
+    return changed
+
+
+def pack_table(kept):
+    """A kept table as compressed bytes, so the app can save it for next time."""
+    t = kept["table"]
+    plain = {"version": _PACK_VERSION, "stamp": kept["stamp"], "recheck": sorted(kept["recheck"]), "suffixes": list(t["suffixes"]),
+             "names": list(t["names"].items()), "sizes": list(t["sizes"].items()), "times": list(t["times"].items()),
+             "dirs": sorted(t["dirs"]), "ext": [(k, sorted(v)) for k, v in t["ext"].items()]}
+    return gzip.compress(json.dumps(plain, separators=(",", ":")).encode("utf-8"), 1)
+
+
+def unpack_table(blob):
+    """The reverse of pack_table. None if the bytes are missing, damaged or from another version."""
+    try:
+        d = json.loads(gzip.decompress(blob).decode("utf-8"))
+        if d["version"] != _PACK_VERSION or not d["stamp"]:
+            return None
+        table = {"suffixes": tuple(d["suffixes"]), "names": {k: v for k, v in d["names"]}, "sizes": dict(d["sizes"]),
+                 "times": dict(d["times"]), "dirs": set(d["dirs"]), "ext": {k: set(v) for k, v in d["ext"]}}
+        return {"table": table, "stamp": tuple(d["stamp"]), "recheck": set(d["recheck"]), "batch": None}
+    except Exception:  # noqa
+        return None
+
+
+def _update(drive, kept, stamp):
+    """Brings a kept table up to date from the change journal. False if that isn't possible."""
+    old = kept["stamp"]
+    if not stamp or not old or old[0] != stamp[0]:
+        return False
+    changed = read_changes(drive, stamp[0], old[1], stamp[1])
+    if changed is None:
+        return False
+    try:
+        f, read_at = open_volume(drive)
+        with f:
+            # the last round is read once more, in case Windows had not finished writing it to the drive
+            update_table(read_at, kept["table"], changed | kept["recheck"])
+    except (Stale, TurboOff, OSError, struct.error):
+        return False
+    kept.update(stamp=stamp, recheck=changed)
+    return True
+
+
+def _table_for(drive, exts, batch, progress, load=None, note=None):
+    """(table for a drive, what to save or None). Reused within one scan; later only the changes are read."""
     suffixes = tuple(e.lower() for e in exts)
     stamp = change_stamp(drive)  # taken before reading, so a change during the read is noticed next time
-    old = _TABLES.get(drive)
-    if old and old["table"]["suffixes"] == suffixes:
-        if (batch and old["batch"] == batch) or (stamp is not None and old["stamp"] == stamp):
-            old["batch"] = batch
-            return old["table"]
+    kept = _TABLES.get(drive) or (load() if load else None)
+    if kept and kept["table"]["suffixes"] == suffixes:
+        unchanged = stamp is not None and kept["stamp"] == stamp and not kept["recheck"]
+        if (batch and kept["batch"] == batch) or unchanged:
+            kept["batch"] = batch
+            _TABLES[drive] = kept
+            return kept["table"], None
+        if note:
+            note("Checking what changed since last time...")
+        if _update(drive, kept, stamp):
+            kept["batch"] = batch
+            _TABLES[drive] = kept
+            return kept["table"], kept
     _TABLES.pop(drive, None)
     while len(_TABLES) > 1:  # keep at most two drives in memory
         _TABLES.pop(next(iter(_TABLES)))
     f, read_at = open_volume(drive)
     with f:
         table = read_table(read_at, exts, progress)
-    _TABLES[drive] = {"table": table, "stamp": stamp, "batch": batch}
-    return table
+    kept = {"table": table, "stamp": stamp, "recheck": set(), "batch": batch}
+    _TABLES[drive] = kept
+    return table, kept if stamp else None
 
 
 def open_volume(drive):
@@ -354,7 +493,24 @@ def _serve_one(conn, req):
         drive = str(req["drive"]).upper()
         if len(drive) != 1 or not "A" <= drive <= "Z":
             raise TurboOff("Bad drive letter.")
-        table = _table_for(drive, req["exts"], req.get("batch"), progress)
+        def load():
+            """Asks the app for the table it saved last time."""
+            _send(conn, {"want_table": True})
+            cancelled = False
+            while True:
+                data = conn.recv_bytes()
+                if data == b"none" or data[:2] == b"\x1f\x8b":
+                    break
+                cancelled = True  # a cancel that crossed our question
+            if cancelled:
+                raise TurboCancelled()
+            return unpack_table(data)
+
+        table, save = _table_for(drive, req["exts"], req.get("batch"), progress, load,
+                                 lambda text: _send(conn, {"note": text}))
+        if save:
+            _send(conn, {"save": True})
+            conn.send_bytes(pack_table(save))
         found = list_under(table, int(req["target"]), req["skip"])
         for i in range(0, len(found), 20000):
             _send(conn, {"files": found[i:i + 20000]})
@@ -369,7 +525,10 @@ def helper_main(port, key):
     conn = Client(("127.0.0.1", int(port)), authkey=bytes.fromhex(key))
     try:
         while True:
-            req = _recv(conn)
+            try:
+                req = _recv(conn)
+            except ValueError:
+                continue  # left over from a scan that was stopped
             if req.get("op") == "scan":
                 _serve_one(conn, req)
     except (EOFError, OSError):
@@ -436,8 +595,32 @@ def _start_helper():
         listener.close()
 
 
-def list_folder(folder, exts, skip_dirs, prog=None, cancel=None, batch=None):
-    """[(full path, size, mtime), ...] for one folder and everything inside it, or raises TurboOff."""
+def _saved_table(keep, drive):
+    try:
+        with open(os.path.join(keep, drive.upper() + ".table"), "rb") as f:
+            return f.read()
+    except (OSError, TypeError):
+        return b"none"
+
+
+def _save_table(keep, drive, blob):
+    if not keep:
+        return
+    try:
+        os.makedirs(keep, exist_ok=True)
+        path = os.path.join(keep, drive.upper() + ".table")
+        with open(path + ".part", "wb") as f:
+            f.write(blob)
+        os.replace(path + ".part", path)
+    except OSError:
+        pass  # next time the drive is simply read again
+
+
+def list_folder(folder, exts, skip_dirs, prog=None, cancel=None, batch=None, keep=None):
+    """[(full path, size, mtime), ...] for one folder and everything inside it, or raises TurboOff.
+
+    keep is a folder where the drive's table is saved between runs of the app.
+    """
     drive, target = _volume_of(folder)
 
     def status(text):
@@ -464,6 +647,12 @@ def list_folder(folder, exts, skip_dirs, prog=None, cancel=None, batch=None):
                 msg = _recv(conn)
                 if "progress" in msg:
                     status("Reading the drive's file table, %d%%" % (100 * msg["progress"] // max(1, msg["total"])))
+                elif "note" in msg:
+                    status(msg["note"])
+                elif "want_table" in msg:
+                    conn.send_bytes(_saved_table(keep, drive))
+                elif "save" in msg:
+                    _save_table(keep, drive, conn.recv_bytes())
                 elif "files" in msg:
                     files.extend(msg["files"])
                 elif "cancelled" in msg:

@@ -25,7 +25,7 @@ jobs:
       - name: Lint
         run: python -m ruff check .
       - name: Run tests
-        run: python -m pytest
+        run: python -m pytest -rs
 
   frontend:
     name: Frontend build

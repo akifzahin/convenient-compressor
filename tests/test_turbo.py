@@ -120,6 +120,7 @@ def test_file_table_is_read_again_only_when_needed(monkeypatch):
     monkeypatch.setattr(turbo, "_TABLES", {})
     monkeypatch.setattr(turbo, "open_volume", fake_open)
     monkeypatch.setattr(turbo, "change_stamp", lambda drive: stamp[0])
+    monkeypatch.setattr(turbo, "read_changes", lambda *a: None)  # Windows no longer has the changes
     turbo._table_for("C", EXTS, "a", None)
     turbo._table_for("C", EXTS, "b", None)  # nothing changed: reused
     assert len(reads) == 1
@@ -197,7 +198,7 @@ def test_app_and_helper_talk_to_each_other(monkeypatch, tmp_path):
 def test_scan_falls_back_to_the_normal_walk(monkeypatch, tmp_path):
     from compressor import images
 
-    def refuse(*a):
+    def refuse(*a, **kw):
         raise turbo.TurboOff("Drive X: is exFAT, not NTFS.")
 
     monkeypatch.setattr(images, "list_folder", refuse)
@@ -205,3 +206,102 @@ def test_scan_falls_back_to_the_normal_walk(monkeypatch, tmp_path):
     prog = {"images": 0, "videos": 0, "bytes": 0}
     out = images.scan_all([str(tmp_path)], True, ("image",), (), prog, None, True)
     assert len(out["image"]) == 1 and "exFAT" in prog["note"]
+
+
+def test_saved_table_comes_back_the_same():
+    table = turbo.read_table(sample(), EXTS)
+    back = turbo.unpack_table(turbo.pack_table({"table": table, "stamp": (7, 500), "recheck": {26}, "batch": "a"}))
+    assert back["stamp"] == (7, 500) and back["recheck"] == {26}
+    assert sorted(turbo.list_under(back["table"], 24)) == sorted(turbo.list_under(table, 24))
+    assert turbo.unpack_table(b"none") is None and turbo.unpack_table(b"\x1f\x8bbroken") is None
+
+
+def test_only_changed_records_are_read():
+    table = turbo.read_table(sample(), EXTS, None)
+    after = volume({
+        5: record([fname(5, ".")], is_dir=True),
+        24: record([fname(5, "Media")], is_dir=True),
+        25: record([fname(24, "Renamed")], is_dir=True),                                 # folder renamed
+        26: record([stdinfo(1000), fname(25, "clip.mp4"), attr(0x80, b"x" * 31)]),       # file grew
+        27: record([fname(24, "big.PNG")], used=False),                                  # deleted
+        37: record([stdinfo(4000), fname(24, "new.png"), attr(0x80, b"ab")]),            # added
+    })
+    turbo.update_table(after, table, {25, 26, 27, 37, 5000})
+    got = sorted(turbo.list_under(table, 24, ["node_modules"]))
+    assert got == [("Renamed/clip.mp4", 31, 1000), ("new.png", 2, 4000), ("split.png", 3, 3000)]
+
+
+def test_journal_entries_are_understood():
+    def entry(number):
+        return struct.pack("<IHHQ", 64, 2, 0, number | (3 << 48)).ljust(64, b"\0")
+
+    assert turbo.parse_journal(struct.pack("<q", 900) + entry(26) + entry(27) + entry(26)) == (900, {26, 27})
+
+
+def test_next_app_run_starts_from_the_saved_table(monkeypatch, tmp_path):
+    import contextlib
+    import threading
+    from multiprocessing.connection import Listener
+
+    reads = []
+    monkeypatch.setattr(turbo, "open_volume", lambda drive: (reads.append(drive), (contextlib.nullcontext(), sample()))[1])
+    monkeypatch.setattr(turbo, "_volume_of", lambda path: ("C", 24))
+    monkeypatch.setattr(turbo, "change_stamp", lambda drive: (1, 100))
+    keep = str(tmp_path / "keep")
+
+    def one_app_run():
+        key = b"k" * 32
+        listener = Listener(("127.0.0.1", 0), authkey=key)
+        threading.Thread(target=turbo.helper_main, args=(listener.address[1], key.hex()), daemon=True).start()
+        conn = listener.accept()
+        listener.close()
+        monkeypatch.setitem(turbo._HELPER, "conn", conn)
+        monkeypatch.setattr(turbo, "_TABLES", {})  # a new helper remembers nothing
+        got = turbo.list_folder(str(tmp_path), EXTS, ["node_modules"], keep=keep)
+        conn.close()
+        return got
+
+    first = one_app_run()
+    assert len(reads) == 1 and (tmp_path / "keep" / "C.table").is_file()
+    assert one_app_run() == first and len(reads) == 1  # nothing changed: the drive isn't even opened
+
+
+def test_update_from_the_journal_on_a_real_drive(tmp_path, monkeypatch):
+    if not _admin_on_ntfs(tmp_path):
+        pytest.skip("needs Windows, administrator rights and an NTFS drive")
+    drive, target = turbo._volume_of(str(tmp_path))
+    if turbo.change_stamp(drive) is None:
+        pytest.skip("this drive has no change journal")
+
+    def flush():
+        subprocess.run(["powershell", "-NoProfile", "-Command", "Write-VolumeCache -DriveLetter " + drive], check=True)
+
+    def listing():
+        out = []
+        for root, _, files in os.walk(tmp_path):
+            for n in files:
+                full = os.path.join(root, n)
+                out.append((os.path.relpath(full, tmp_path).replace("\\", "/"), os.path.getsize(full)))
+        return sorted(out)
+
+    old = tmp_path / "old folder"
+    old.mkdir()
+    (old / "stays.png").write_bytes(b"a" * 5)
+    (old / "grows.mp4").write_bytes(b"b" * 5000)
+    (old / "goes.png").write_bytes(b"c")
+    flush()
+    monkeypatch.setattr(turbo, "_TABLES", {})
+    table, _ = turbo._table_for(drive, [".png", ".mp4"], "first", None)
+    assert sorted((p, s) for p, s, _ in turbo.list_under(table, target)) == listing()
+
+    (old / "goes.png").unlink()
+    (old / "grows.mp4").write_bytes(b"b" * 900_000)
+    old.rename(tmp_path / "new folder")
+    (tmp_path / "added later.png").write_bytes(b"d" * 77)
+    flush()
+    full_reads = []
+    real_read = turbo.read_table
+    monkeypatch.setattr(turbo, "read_table", lambda *a: (full_reads.append(1), real_read(*a))[1])
+    table, save = turbo._table_for(drive, [".png", ".mp4"], "second", None)
+    assert not full_reads, "it read the whole drive instead of the changes"
+    assert save and sorted((p, s) for p, s, _ in turbo.list_under(table, target)) == listing()
