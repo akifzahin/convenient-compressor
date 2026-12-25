@@ -5,6 +5,7 @@ import { ContinueButton } from "@/shared/components/continue-button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Input } from "@/shared/ui/input"
 import { FolderBrowser } from "@/shared/components/folder-browser"
+import { ScanPanel } from "@/shared/components/scan-panel"
 import { baseName, dirName } from "@/shared/lib/format"
 import { scanAndRoute } from "@/features/select/scan"
 import { useApp } from "@/shared/lib/store"
@@ -46,7 +47,7 @@ export function Select() {
 
   const next = async () => {
     setBusy(true)
-    setMsg("Looking...")
+    setMsg("")
     const err = await scanAndRoute()
     setBusy(false)
     setMsg(err)
@@ -124,6 +125,7 @@ export function Select() {
         )}
         <ContinueButton disabled={empty || busy} onClick={next} />
       </div>
+      <ScanPanel />
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
 
       {browse && (

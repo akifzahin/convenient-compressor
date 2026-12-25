@@ -38,6 +38,14 @@ export interface MoreOpts {
 
 export const DEFAULT_MORE: MoreOpts = { min_img_kb: 0, skip_hevc: false, meta: "keep", after: "none" }
 
+export interface ScanProgress {
+  images: number
+  videos: number
+  bytes: number
+  folder: string
+  elapsed: number
+}
+
 interface AppState {
   step: Step
   afterSetup: Step
@@ -50,6 +58,7 @@ interface AppState {
   items: Record<number, Item>
   allItems: Record<number, Item>
   scope: string
+  scan: ScanProgress | null
   preset: Preset
   vsize: VSize
   vspeed: VSpeed
@@ -80,6 +89,7 @@ export const useApp = create<AppState>()((set) => ({
   items: {},
   allItems: {},
   scope: "",
+  scan: null,
   preset: "balanced",
   vsize: "gameplay",
   vspeed: "cpu",

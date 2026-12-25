@@ -1,15 +1,50 @@
-import { api, type FFInfo, type Item } from "@/shared/lib/api"
+import { api, sleep, type FFInfo, type Item } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
+
+interface ScanStatus {
+  state: "idle" | "scanning" | "done" | "cancelled" | "error"
+  images: number
+  videos: number
+  bytes: number
+  folder: string
+  elapsed: number
+  error: string
+  items?: Item[]
+}
+
+const STALE = "The Python server is older than this page. Close the dev.bat window, start it again, then retry."
+
+// Asks the engine how the scan is going until it stops, showing the numbers on screen meanwhile.
+async function pollScan(): Promise<ScanStatus> {
+  const { patch } = useApp.getState()
+  try {
+    for (;;) {
+      await sleep(300)
+      const st = await api<ScanStatus>("/api/scanstatus")
+      if (st.state !== "scanning") return st
+      patch({ scan: { images: st.images, videos: st.videos, bytes: st.bytes, folder: st.folder, elapsed: st.elapsed } })
+    }
+  } finally {
+    patch({ scan: null })
+  }
+}
 
 // Finds the photos and videos in the chosen folders and files, then moves on:
 // to Setup when there are videos but no FFmpeg yet, otherwise straight to the Report.
 // Returns an error message, or "" when it worked.
 export async function scanAndRoute(): Promise<string> {
   const { folders, files, recursive, patch } = useApp.getState()
+  const start = await api<{ ok?: boolean; error?: string }>("/api/scanstart", { kind: "both", folders, files, recursive })
+  if (start.error === "unknown endpoint") return STALE
+  if (start.error) return start.error
+  patch({ scan: { images: 0, videos: 0, bytes: 0, folder: "", elapsed: 0 } })
+
+  const res = await pollScan()
+  if (res.state === "cancelled") return "Scan cancelled."
+  if (res.state === "error") return res.error || "The scan failed."
+
   const items: Record<number, Item> = {}
-  const r = await api<{ items?: Item[]; error?: string }>("/api/scan", { kind: "both", folders, files, recursive })
-  if (r.error) return r.error
-  for (const it of r.items ?? []) items[it.id] = it
+  for (const it of res.items ?? []) items[it.id] = it
   const list = Object.values(items)
   if (list.length === 0) return "No photos or videos found there."
   patch({ items, allItems: items, scope: "" })

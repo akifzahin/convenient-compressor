@@ -97,3 +97,35 @@ def test_scan_not_recursive_stays_in_top_folder(api, tmp_path):
     (sub / "deep.png").write_bytes(b"y")
     r = api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": False})
     assert [i["name"] for i in r["items"]] == ["top.png"]
+
+
+def _wait_scan(api, tries=100):
+    import time
+    for _ in range(tries):
+        st = api("/api/scanstatus", {})
+        if st["state"] != "scanning":
+            return st
+        time.sleep(0.1)
+    raise AssertionError("scan did not finish")
+
+
+def test_background_scan_reports_and_returns_items(api, tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "clip.mp4").write_bytes(b"x" * 10)
+    (tmp_path / "a" / "shot.png").write_bytes(b"y" * 5)
+    assert api("/api/scanstart", {"kind": "both", "folders": [str(tmp_path)], "recursive": True}) == {"ok": True}
+    st = _wait_scan(api)
+    assert st["state"] == "done"
+    assert st["images"] == 1 and st["videos"] == 1 and st["bytes"] == 15
+    assert sorted(i["kind"] for i in st["items"]) == ["image", "video"]
+
+
+def test_background_scan_cancel(api, tmp_path):
+    for n in range(50):
+        d = tmp_path / ("d%d" % n)
+        d.mkdir()
+        (d / "p.png").write_bytes(b"y")
+    api("/api/scanstart", {"kind": "both", "folders": [str(tmp_path)], "recursive": True})
+    api("/api/scancancel", {})
+    st = _wait_scan(api)
+    assert st["state"] in ("cancelled", "done")

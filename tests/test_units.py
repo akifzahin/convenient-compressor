@@ -1,4 +1,5 @@
 """Small pure-function tests: no server, no files."""
+import pytest
 from conftest import S
 
 
@@ -43,3 +44,14 @@ def test_dup_open_only_opens_files_from_the_scan(tmp_path):
     assert dups.dup_open(0, 7) == "unknown file"
     assert "no longer" in dups.dup_open(0, 0)
     assert "no longer" in dups.dup_open(0, 1)
+
+
+def test_scan_all_raises_when_cancelled(tmp_path):
+    import threading
+    from compressor.core import Cancelled
+    from compressor.images import scan_all
+    (tmp_path / "p.png").write_bytes(b"y")
+    ev = threading.Event()
+    ev.set()
+    with pytest.raises(Cancelled):
+        scan_all([str(tmp_path)], True, ("image",), (), None, ev)

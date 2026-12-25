@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { ArrowRight, Eye, Images, Lock, ShieldCheck } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { api, type RunInfo, type SavedSettings } from "@/shared/lib/api"
+import { ScanPanel } from "@/shared/components/scan-panel"
 import { scanAndRoute } from "@/features/select/scan"
 import { useApp, type ImgFmt, type Preset, type VCodec, type VSize, type VSpeed } from "@/shared/lib/store"
 import { ExampleRun } from "./example-run"
@@ -106,6 +107,7 @@ export function Welcome() {
                   No thanks
                 </Button>
               </div>
+              <ScanPanel />
               {msg && <p className="mt-2 text-sm text-muted-foreground">{msg}</p>}
             </div>
           )}

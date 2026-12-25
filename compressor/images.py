@@ -13,11 +13,13 @@ from .probe import probe_video
 from .state import already_done, db_put
 
 
-def scan_all(folders, recursive, kinds=("image", "video"), files=()):
+def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, cancel=None):
     """One pass over the folders. Returns {kind: [(path, size, mtime), ...]} sorted by path.
 
     Uses os.scandir: on Windows the size and date come with the folder listing,
     so there is no extra disk access per file.
+    prog is an optional dict updated as files are found (images, videos, bytes, folder);
+    cancel is an optional Event - when set, the scan raises Cancelled.
     """
     wanted = {"image": EXTS, "video": VIDEO_EXTS}
     out = {k: [] for k in kinds}
@@ -36,6 +38,9 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=()):
             return
         seen.add(key)
         out[kind].append((os.path.abspath(path), st.st_size, int(st.st_mtime)))
+        if prog is not None:
+            prog["images" if kind == "image" else "videos"] += 1
+            prog["bytes"] += st.st_size
 
     def kind_of(name):
         if name.startswith("."):
@@ -63,6 +68,10 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=()):
         stack = [f]
         while stack:
             d = stack.pop()
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            if prog is not None:
+                prog["folder"] = d
             try:
                 it = os.scandir(d)
             except OSError:

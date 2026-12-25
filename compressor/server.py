@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .classic_ui import PAGE
 from urllib.parse import parse_qs, unquote, urlparse
 from .bench import BENCH, bench_pick, bench_run
-from .core import APP_DIR, BASE_DIR, DATA_DIR, DEFAULT_PROFILES, ENC_METHOD, EXTS, HB_CUSTOM, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, REPORT_DIR, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
+from .core import APP_DIR, Cancelled, BASE_DIR, DATA_DIR, DEFAULT_PROFILES, ENC_METHOD, EXTS, HB_CUSTOM, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, REPORT_DIR, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
 from .debug import debug_info
 from .delete import delete_originals
 from .desktop import open_ui, run_picker
@@ -235,6 +235,49 @@ def preview_video(item, vkey, vmode, vcodec):
             "note": "A frame from the same moment. The smaller version is stretched to match, so it looks softer than it will on a phone."}
 
 
+# Background folder scan with live progress (start, status, cancel).
+SC = {"state": "idle", "images": 0, "videos": 0, "bytes": 0, "folder": "", "error": "", "items": [],
+      "t0": 0.0, "t1": 0.0, "cancel": threading.Event()}
+
+
+def scan_args(body):
+    want = body.get("kind")
+    kinds = ("image", "video") if want == "both" else ("video",) if want == "video" else ("image",)
+    given = [str(x) for x in (body.get("files") or [])]
+    dirs_given = [x for x in given if os.path.isdir(x)]
+    folders = list(body.get("folders", [])) + dirs_given
+    return folders, [x for x in given if x not in dirs_given], bool(body.get("recursive", True)), kinds
+
+
+def scan_register(kinds, found):
+    """Puts scanned files into the ITEMS registry and returns them for the browser."""
+    with LOCK:
+        for i in [i for i, it in ITEMS.items() if it["kind"] in kinds]:
+            del ITEMS[i]
+        items = []
+        for kind in kinds:
+            for p, size, mt in found[kind]:
+                i = NEXT_ID[0]
+                NEXT_ID[0] += 1
+                ITEMS[i] = {"id": i, "path": p, "name": os.path.basename(p), "size": size, "kind": kind,
+                            "new_size": None, "psnr": None, "q": "", "status": "pending", "msg": ""}
+                items.append({"id": i, "name": os.path.basename(p), "path": p, "size": size, "kind": kind, "mtime": mt})
+    return items
+
+
+def sc_run(folders, files, recursive, kinds):
+    try:
+        found = scan_all(folders, recursive, kinds, files, SC, SC["cancel"])
+        SC.update(items=scan_register(kinds, found), state="done")
+    except Cancelled:
+        SC["state"] = "cancelled"
+    except Exception as e:  # noqa
+        LOG.exception("scan failed")
+        SC.update(state="error", error=str(e))
+    finally:
+        SC["t1"] = time.time()
+
+
 class H(BaseHTTPRequestHandler):
     token = ""
     port = 0
@@ -366,24 +409,29 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/scan":
                 if JOB["running"]:
                     return self._json({"error": "a job is running"})
-                want = body.get("kind")
-                kinds = ("image", "video") if want == "both" else ("video",) if want == "video" else ("image",)
-                given = [str(x) for x in (body.get("files") or [])]
-                dirs_given = [x for x in given if os.path.isdir(x)]
-                found = scan_all(list(body.get("folders", [])) + dirs_given, bool(body.get("recursive", True)), kinds,
-                                 [x for x in given if x not in dirs_given])
-                with LOCK:
-                    for i in [i for i, it in ITEMS.items() if it["kind"] in kinds]:
-                        del ITEMS[i]
-                    items = []
-                    for kind in kinds:
-                        for p, s, mt in found[kind]:
-                            i = NEXT_ID[0]
-                            NEXT_ID[0] += 1
-                            ITEMS[i] = {"id": i, "path": p, "name": os.path.basename(p), "size": s, "kind": kind,
-                                        "new_size": None, "psnr": None, "q": "", "status": "pending", "msg": ""}
-                            items.append({"id": i, "name": os.path.basename(p), "path": p, "size": s, "kind": kind, "mtime": mt})
-                return self._json({"items": items})
+                folders, files, recursive, kinds = scan_args(body)
+                found = scan_all(folders, recursive, kinds, files)
+                return self._json({"items": scan_register(kinds, found)})
+            if path == "/api/scanstart":
+                if JOB["running"]:
+                    return self._json({"error": "a job is running"})
+                if SC["state"] == "scanning":
+                    return self._json({"error": "a scan is already running"})
+                folders, files, recursive, kinds = scan_args(body)
+                SC.update(state="scanning", images=0, videos=0, bytes=0, folder="", error="", items=[],
+                          t0=time.time(), t1=0.0, cancel=threading.Event())
+                threading.Thread(target=sc_run, args=(folders, files, recursive, kinds), daemon=True).start()
+                return self._json({"ok": True})
+            if path == "/api/scanstatus":
+                out = {k: SC[k] for k in ("state", "images", "videos", "bytes", "folder", "error")}
+                out["elapsed"] = round((SC["t1"] or time.time()) - SC["t0"], 1) if SC["t0"] else 0
+                if SC["state"] == "done":
+                    out["items"] = SC["items"]
+                    SC["items"] = []
+                return self._json(out)
+            if path == "/api/scancancel":
+                SC["cancel"].set()
+                return self._json({"ok": True})
             if path == "/api/start":
                 if JOB["running"]:
                     return self._json({"error": "already running"})
