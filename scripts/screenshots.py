@@ -106,7 +106,7 @@ def main():
             page.evaluate(REAL_ONLY)
             page.reload()
             page.get_by_role("button", name="Compress now").wait_for()
-            page.get_by_text("Working it out...").wait_for(state="hidden", timeout=180000)
+            page.wait_for_function("!document.body.innerText.includes('Working it out')", timeout=180000)
             shot("options")
             page.get_by_role("button", name="Compress now").click()
             page.get_by_text("Squeezed.").wait_for(timeout=300000)
