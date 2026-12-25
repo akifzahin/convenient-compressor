@@ -236,7 +236,7 @@ def preview_video(item, vkey, vmode, vcodec):
 
 
 # Background folder scan with live progress (start, status, cancel).
-SC = {"state": "idle", "images": 0, "videos": 0, "bytes": 0, "folder": "", "error": "", "items": [],
+SC = {"state": "idle", "images": 0, "videos": 0, "bytes": 0, "folder": "", "status": "", "note": "", "error": "", "items": [],
       "t0": 0.0, "t1": 0.0, "cancel": threading.Event()}
 
 
@@ -265,9 +265,9 @@ def scan_register(kinds, found):
     return items
 
 
-def sc_run(folders, files, recursive, kinds):
+def sc_run(folders, files, recursive, kinds, turbo=False):
     try:
-        found = scan_all(folders, recursive, kinds, files, SC, SC["cancel"])
+        found = scan_all(folders, recursive, kinds, files, SC, SC["cancel"], turbo)
         SC.update(items=scan_register(kinds, found), state="done")
     except Cancelled:
         SC["state"] = "cancelled"
@@ -418,12 +418,12 @@ class H(BaseHTTPRequestHandler):
                 if SC["state"] == "scanning":
                     return self._json({"error": "a scan is already running"})
                 folders, files, recursive, kinds = scan_args(body)
-                SC.update(state="scanning", images=0, videos=0, bytes=0, folder="", error="", items=[],
+                SC.update(state="scanning", images=0, videos=0, bytes=0, folder="", status="", note="", error="", items=[],
                           t0=time.time(), t1=0.0, cancel=threading.Event())
-                threading.Thread(target=sc_run, args=(folders, files, recursive, kinds), daemon=True).start()
+                threading.Thread(target=sc_run, args=(folders, files, recursive, kinds, bool(body.get("turbo"))), daemon=True).start()
                 return self._json({"ok": True})
             if path == "/api/scanstatus":
-                out = {k: SC[k] for k in ("state", "images", "videos", "bytes", "folder", "error")}
+                out = {k: SC[k] for k in ("state", "images", "videos", "bytes", "folder", "status", "note", "error")}
                 out["elapsed"] = round((SC["t1"] or time.time()) - SC["t0"], 1) if SC["t0"] else 0
                 if SC["state"] == "done":
                     out["items"] = SC["items"]

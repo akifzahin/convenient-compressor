@@ -1,0 +1,424 @@
+"""Turbo scan: lists files by reading the NTFS master file table (MFT), as WizTree does.
+
+Reading the MFT needs administrator rights, so only a small helper process gets them. The app
+itself stays a normal program. The helper only reads the drive, and only answers "list the media
+files under this folder". It connects back to the app over 127.0.0.1 with a one-time key and
+exits when the app closes.
+
+This file uses only the standard library so it can also run on its own as the helper.
+"""
+
+import json
+import os
+import secrets
+import struct
+import subprocess
+import sys
+import threading
+from multiprocessing.connection import Client, Listener
+
+ROOT_RECORD = 5
+RECORD_MASK = (1 << 48) - 1
+CHUNK = 4 << 20
+_EPOCH = 116444736000000000  # 1970-01-01 as a Windows FILETIME
+
+
+class TurboOff(Exception):
+    """Turbo scan cannot be used here. The message says why, in plain words."""
+
+
+class TurboCancelled(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- MFT parsing
+
+def _fix(rec):
+    """NTFS stores a check number at the end of every 512 bytes. Put the real bytes back."""
+    off, count = struct.unpack_from("<HH", rec, 4)
+    mark = rec[off:off + 2]
+    for i in range(1, count):
+        end = i * 512 - 2
+        if end + 2 > len(rec) or rec[end:end + 2] != mark:
+            return False
+        rec[end:end + 2] = rec[off + 2 * i:off + 2 * i + 2]
+    return True
+
+
+def _attrs(rec):
+    pos = struct.unpack_from("<H", rec, 0x14)[0]
+    size = len(rec)
+    while pos + 16 <= size:
+        kind, length = struct.unpack_from("<II", rec, pos)
+        if kind == 0xFFFFFFFF or length < 16 or pos + length > size:
+            return
+        yield kind, pos, length
+        pos += length
+
+
+def _value(rec, pos):
+    """The content of an attribute that is stored inside the record itself."""
+    length, off = struct.unpack_from("<IH", rec, pos + 0x10)
+    return rec[pos + off:pos + off + length]
+
+
+def _runs(data):
+    """Decodes a run list into [(first cluster, number of clusters), ...]."""
+    out, pos, lcn = [], 0, 0
+    while pos < len(data) and data[pos]:
+        ln, lo = data[pos] & 0x0F, data[pos] >> 4
+        pos += 1
+        count = int.from_bytes(data[pos:pos + ln], "little")
+        pos += ln
+        if lo:
+            lcn += int.from_bytes(data[pos:pos + lo], "little", signed=True)
+            out.append((lcn, count))
+        pos += lo
+    return out
+
+
+def _geometry(boot):
+    if boot[3:11] != b"NTFS    ":
+        raise TurboOff("This drive is not NTFS.")
+    sector = struct.unpack_from("<H", boot, 0x0B)[0]
+    spc = boot[0x0D]
+    cluster = sector * (spc if spc <= 0x80 else 1 << (256 - spc))
+    mft_lcn = struct.unpack_from("<Q", boot, 0x30)[0]
+    r = struct.unpack_from("<b", boot, 0x40)[0]
+    record = r * cluster if r > 0 else 1 << -r
+    return cluster, mft_lcn, record
+
+
+def _read_record(read_at, runs, cluster, record, number):
+    want = number * record
+    for lcn, count in runs:
+        length = count * cluster
+        if want < length:
+            start = lcn * cluster + want
+            base = start - start % cluster
+            buf = read_at(base, cluster * (1 + record // cluster))
+            return bytearray(buf[start - base:start - base + record])
+        want -= length
+    raise TurboOff("The file table is laid out in a way Turbo scan does not understand.")
+
+
+def _mft_layout(read_at):
+    """Where the MFT lives on the drive: (cluster size, record size, runs, length in bytes)."""
+    cluster, mft_lcn, record = _geometry(read_at(0, 4096))
+    start = mft_lcn * cluster
+    first = bytearray(read_at(start, max(cluster, record))[:record])
+    if first[:4] != b"FILE" or not _fix(first):
+        raise TurboOff("The file table could not be read.")
+    extents, size, alist = {}, 0, None
+
+    def take(rec):
+        nonlocal size
+        for kind, pos, length in _attrs(rec):
+            if kind == 0x80 and not rec[pos + 9] and rec[pos + 8]:
+                vcn = struct.unpack_from("<Q", rec, pos + 0x10)[0]
+                off = struct.unpack_from("<H", rec, pos + 0x20)[0]
+                extents[vcn] = _runs(rec[pos + off:pos + length])
+                if vcn == 0:
+                    size = struct.unpack_from("<Q", rec, pos + 0x30)[0]
+
+    take(first)
+    for kind, pos, length in _attrs(first):
+        if kind == 0x20:
+            if first[pos + 8]:  # the list itself is stored elsewhere on the drive
+                off = struct.unpack_from("<H", first, pos + 0x20)[0]
+                real = struct.unpack_from("<Q", first, pos + 0x30)[0]
+                alist = b"".join(read_at(c * cluster, n * cluster) for c, n in _runs(first[pos + off:pos + length]))[:real]
+            else:
+                alist = bytes(_value(first, pos))
+    if alist:  # a very fragmented MFT keeps the rest of its layout in other records
+        p = 0
+        while p + 0x18 <= len(alist):
+            kind, length = struct.unpack_from("<IH", alist, p)
+            if length < 0x18:
+                break
+            number = struct.unpack_from("<Q", alist, p + 0x10)[0] & RECORD_MASK
+            if kind == 0x80 and not alist[p + 6] and number:
+                known = [r for v in sorted(extents) for r in extents[v]]
+                rec = _read_record(read_at, known, cluster, record, number)
+                if rec[:4] == b"FILE" and _fix(rec):
+                    take(rec)
+            p += length
+    runs = [r for v in sorted(extents) for r in extents[v]]
+    if not runs or not size:
+        raise TurboOff("The file table could not be read.")
+    return cluster, record, runs, size
+
+
+def scan_volume(read_at, target, exts, skip_dirs=(), progress=None):
+    """Lists media files under one folder.
+
+    read_at(offset, length) reads the raw drive. target is the folder's record number.
+    Returns [(path relative to the folder, size, mtime), ...].
+    progress(done, total) is called between chunks; it may raise to stop the scan.
+    """
+    cluster, record, runs, total = _mft_layout(read_at)
+    suffixes = tuple(e.lower() for e in exts)
+    skip = {s.lower() for s in skip_dirs}
+    names, sizes, times, dirs = {}, {}, {}, set()
+    unpack = struct.unpack_from
+    done, number = 0, 0
+    for lcn, count in runs:
+        offset, left = lcn * cluster, min(count * cluster, total - done)
+        while left > 0:
+            step = min(CHUNK, left)
+            buf = read_at(offset, (step + cluster - 1) // cluster * cluster)
+            for p in range(0, step - record + 1, record):
+                me, number = number, number + 1
+                if buf[p:p + 4] != b"FILE" or not buf[p + 0x16] & 1:
+                    continue
+                rec = bytearray(buf[p:p + record])
+                if not _fix(rec):
+                    continue
+                base = unpack("<Q", rec, 0x20)[0] & RECORD_MASK
+                key = base or me
+                if not base and rec[0x16] & 2:
+                    dirs.add(key)
+                split = bool(base)  # this file's details are spread over several records
+                is_dir = bool(rec[0x16] & 2)
+                wanted = False
+                size = mtime = None
+                for kind, pos, length in _attrs(rec):
+                    if kind == 0x10:
+                        v = pos + unpack("<H", rec, pos + 0x14)[0]
+                        mtime = (unpack("<Q", rec, v + 8)[0] - _EPOCH) // 10000000
+                    elif kind == 0x20:
+                        split = True
+                    elif kind == 0x30:
+                        v = pos + unpack("<H", rec, pos + 0x14)[0]
+                        if rec[v + 0x41] == 2:  # the old 8.3 short name
+                            continue
+                        name = rec[v + 0x42:v + 0x42 + 2 * rec[v + 0x40]].decode("utf-16-le", "replace")
+                        match = name.lower().endswith(suffixes)
+                        if match or is_dir or split:
+                            wanted = wanted or match
+                            names.setdefault(key, []).append((unpack("<Q", rec, v)[0] & RECORD_MASK, name))
+                    elif kind == 0x80 and not rec[pos + 9]:
+                        if not rec[pos + 8]:
+                            size = unpack("<I", rec, pos + 0x10)[0]
+                        elif not unpack("<Q", rec, pos + 0x10)[0]:
+                            size = unpack("<Q", rec, pos + 0x30)[0]
+                if wanted or split:
+                    if size is not None:
+                        sizes[key] = size
+                    if mtime is not None:
+                        times[key] = mtime
+            offset += step
+            left -= step
+            done += step
+            if progress:
+                progress(done, total)
+        if done >= total:
+            break
+
+    memo = {target: ""}
+
+    def folder(rec_no):
+        """The path of a folder below the target, or None if it is outside it or skipped."""
+        chain = []
+        while rec_no not in memo:
+            entry = names.get(rec_no)
+            if rec_no == ROOT_RECORD or not entry or len(chain) > 500:
+                memo[rec_no] = None
+                break
+            memo[rec_no] = None  # stops loops in a damaged table
+            chain.append((rec_no, entry[0]))
+            rec_no = entry[0][0]
+        rel = memo[rec_no]
+        for child, (_, name) in reversed(chain):
+            if rel is not None and not name.startswith(".") and name.lower() not in skip:
+                rel = rel + "/" + name if rel else name
+            else:
+                rel = None
+            memo[child] = rel
+        return rel
+
+    if target != ROOT_RECORD and target not in names:
+        raise TurboOff("Turbo scan could not find that folder in the file table.")
+    out = []
+    for key, links in names.items():
+        if key in dirs or key < 24:  # folders, and NTFS's own system records
+            continue
+        for parent, name in links:
+            if name.startswith(".") or not name.lower().endswith(suffixes):
+                continue
+            rel = folder(parent)
+            if rel is not None:
+                out.append((rel + "/" + name if rel else name, sizes.get(key, 0), times.get(key, 0)))
+    return out
+
+
+def open_volume(drive):
+    """Opens a drive such as "H" for raw reading (administrator only). Returns (file, read_at)."""
+    f = open("\\\\.\\%s:" % drive, "rb", buffering=0)
+
+    def read_at(offset, length):
+        f.seek(offset)
+        parts = []
+        while length > 0:
+            b = f.read(length)
+            if not b:
+                break
+            parts.append(b)
+            length -= len(b)
+        return b"".join(parts)
+
+    return f, read_at
+
+
+# ---------------------------------------------------------------- the administrator helper
+
+def _send(conn, obj):
+    conn.send_bytes(json.dumps(obj).encode("utf-8"))
+
+
+def _recv(conn):
+    return json.loads(conn.recv_bytes().decode("utf-8"))
+
+
+def _serve_one(conn, req):
+    def progress(done, total):
+        if conn.poll() and _recv(conn).get("op") == "cancel":
+            raise TurboCancelled()
+        _send(conn, {"progress": done, "total": total})
+
+    try:
+        drive = str(req["drive"]).upper()
+        if len(drive) != 1 or not "A" <= drive <= "Z":
+            raise TurboOff("Bad drive letter.")
+        f, read_at = open_volume(drive)
+        with f:
+            found = scan_volume(read_at, int(req["target"]), req["exts"], req["skip"], progress)
+        for i in range(0, len(found), 20000):
+            _send(conn, {"files": found[i:i + 20000]})
+        _send(conn, {"done": True})
+    except TurboCancelled:
+        _send(conn, {"cancelled": True})
+    except Exception as e:  # noqa
+        _send(conn, {"error": str(e)[:200]})
+
+
+def helper_main(port, key):
+    conn = Client(("127.0.0.1", int(port)), authkey=bytes.fromhex(key))
+    try:
+        while True:
+            req = _recv(conn)
+            if req.get("op") == "scan":
+                _serve_one(conn, req)
+    except (EOFError, OSError):
+        pass  # the app closed
+
+
+# ---------------------------------------------------------------- used by the app
+
+_HELPER = {"conn": None, "declined": False}
+_LOCK = threading.Lock()
+
+
+def _volume_of(path):
+    """(drive letter, folder record number) for a folder on a local NTFS drive."""
+    if os.name != "nt":
+        raise TurboOff("Turbo scan works on Windows only.")
+    import ctypes
+    real = os.path.realpath(path)
+    drive = os.path.splitdrive(real)[0]
+    if len(drive) != 2 or drive[1] != ":":
+        raise TurboOff("Turbo scan works on local drives only, not network folders.")
+    kernel = ctypes.windll.kernel32
+    if kernel.GetDriveTypeW(drive + "\\") not in (2, 3):
+        raise TurboOff("Turbo scan works on local drives only.")
+    fs = ctypes.create_unicode_buffer(32)
+    if not kernel.GetVolumeInformationW(drive + "\\", None, 0, None, None, None, fs, 32) or fs.value != "NTFS":
+        raise TurboOff("Drive %s is %s, not NTFS." % (drive, fs.value or "unknown"))
+    return drive[0], os.stat(real).st_ino & RECORD_MASK
+
+
+def _start_helper():
+    """Asks Windows for permission and starts the helper. Returns the connection to it."""
+    import ctypes
+    key = secrets.token_bytes(32)
+    listener = Listener(("127.0.0.1", 0), authkey=key)
+    try:
+        args = [str(listener.address[1]), key.hex()]
+        exe = sys.executable
+        if getattr(sys, "frozen", False):
+            args = ["--turbo-helper"] + args
+        else:
+            quiet = os.path.join(os.path.dirname(exe), "pythonw.exe")
+            exe = quiet if os.path.isfile(quiet) else exe
+            args = ["-I", "-B", os.path.abspath(__file__), "helper"] + args
+        got = []
+
+        def accept():
+            try:
+                got.append(listener.accept())
+            except Exception:  # noqa
+                pass
+
+        t = threading.Thread(target=accept, daemon=True)
+        t.start()
+        code = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, subprocess.list2cmdline(args), None, 0)
+        if code <= 32:
+            _HELPER["declined"] = True
+            raise TurboOff("Windows permission was not given. Restart the app to be asked again.")
+        t.join(30)
+        if not got:
+            raise TurboOff("The Turbo scan helper did not start.")
+        return got[0]
+    finally:
+        listener.close()
+
+
+def list_folder(folder, exts, skip_dirs, prog=None, cancel=None):
+    """[(full path, size, mtime), ...] for one folder and everything inside it, or raises TurboOff."""
+    drive, target = _volume_of(folder)
+
+    def status(text):
+        if prog is not None:
+            prog["status"] = text
+
+    with _LOCK:
+        if _HELPER["declined"]:
+            raise TurboOff("Windows permission was not given. Restart the app to be asked again.")
+        try:
+            if _HELPER["conn"] is None:
+                status("Waiting for you to allow Turbo scan in Windows...")
+                _HELPER["conn"] = _start_helper()
+            conn = _HELPER["conn"]
+            status("Reading the drive's file table...")
+            _send(conn, {"op": "scan", "drive": drive, "target": target, "exts": sorted(exts), "skip": sorted(skip_dirs)})
+            files, asked = [], False
+            while True:
+                if cancel is not None and cancel.is_set() and not asked:
+                    _send(conn, {"op": "cancel"})
+                    asked = True
+                if not conn.poll(0.2):
+                    continue
+                msg = _recv(conn)
+                if "progress" in msg:
+                    status("Reading the drive's file table, %d%%" % (100 * msg["progress"] // max(1, msg["total"])))
+                elif "files" in msg:
+                    files.extend(msg["files"])
+                elif "cancelled" in msg:
+                    raise TurboCancelled()
+                elif "error" in msg:
+                    raise TurboOff(msg["error"])
+                else:
+                    break
+        except (EOFError, OSError) as e:
+            _HELPER["conn"] = None
+            raise TurboOff("Turbo scan stopped: %s" % (str(e) or "the helper closed")) from e
+        finally:
+            status("")
+    if cancel is not None and cancel.is_set():
+        raise TurboCancelled()
+    base = os.path.abspath(folder)
+    return [(os.path.join(base, *rel.split("/")), size, mtime) for rel, size, mtime in files]
+
+
+if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "helper":
+    helper_main(sys.argv[2], sys.argv[3])

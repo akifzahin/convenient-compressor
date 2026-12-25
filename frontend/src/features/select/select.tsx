@@ -33,7 +33,7 @@ function Row({ icon: Icon, name, meta, onRemove }: { icon: LucideIcon; name: str
 }
 
 export function Select() {
-  const { folders, files, recursive, patch } = useApp()
+  const { folders, files, recursive, turbo, patch } = useApp()
   const [paste, setPaste] = useState("")
   const [showPaste, setShowPaste] = useState(false)
   const [msg, setMsg] = useState("")
@@ -125,6 +125,17 @@ export function Select() {
         )}
         <ContinueButton disabled={empty || busy} onClick={next} />
       </div>
+      {folders.length > 0 && recursive && (
+        <label className="mt-3 flex items-start gap-2 text-sm">
+          <Checkbox className="mt-0.5" checked={turbo} onCheckedChange={(v) => patch({ turbo: v === true })} />
+          <span>
+            Turbo scan
+            <span className="block text-muted-foreground">
+              Much faster on NTFS drives. Windows asks you to allow it once each time you open the app.
+            </span>
+          </span>
+        </label>
+      )}
       <ScanPanel />
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
 

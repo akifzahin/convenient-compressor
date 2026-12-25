@@ -7,6 +7,8 @@ interface ScanStatus {
   videos: number
   bytes: number
   folder: string
+  status: string
+  note: string
   elapsed: number
   error: string
   items?: Item[]
@@ -22,7 +24,7 @@ async function pollScan(): Promise<ScanStatus> {
       await sleep(300)
       const st = await api<ScanStatus>("/api/scanstatus")
       if (st.state !== "scanning") return st
-      patch({ scan: { images: st.images, videos: st.videos, bytes: st.bytes, folder: st.folder, elapsed: st.elapsed } })
+      patch({ scan: { images: st.images, videos: st.videos, bytes: st.bytes, folder: st.folder, status: st.status ?? "", elapsed: st.elapsed } })
     }
   } finally {
     patch({ scan: null })
@@ -33,11 +35,11 @@ async function pollScan(): Promise<ScanStatus> {
 // to Setup when there are videos but no FFmpeg yet, otherwise straight to the Report.
 // Returns an error message, or "" when it worked.
 export async function scanAndRoute(): Promise<string> {
-  const { folders, files, recursive, patch } = useApp.getState()
-  const start = await api<{ ok?: boolean; error?: string }>("/api/scanstart", { kind: "both", folders, files, recursive })
+  const { folders, files, recursive, turbo, patch } = useApp.getState()
+  const start = await api<{ ok?: boolean; error?: string }>("/api/scanstart", { kind: "both", folders, files, recursive, turbo })
   if (start.error === "unknown endpoint") return STALE
   if (start.error) return start.error
-  patch({ scan: { images: 0, videos: 0, bytes: 0, folder: "", elapsed: 0 } })
+  patch({ scanNote: "", scan: { images: 0, videos: 0, bytes: 0, folder: "", status: "", elapsed: 0 } })
 
   const res = await pollScan()
   if (res.state === "cancelled") return "Scan cancelled."
@@ -47,7 +49,7 @@ export async function scanAndRoute(): Promise<string> {
   for (const it of res.items ?? []) items[it.id] = it
   const list = Object.values(items)
   if (list.length === 0) return "No photos or videos found there."
-  patch({ items, allItems: items, scope: "" })
+  patch({ items, allItems: items, scope: "", scanNote: res.note ?? "" })
 
   let ff = useApp.getState().ff
   if (!ff) {

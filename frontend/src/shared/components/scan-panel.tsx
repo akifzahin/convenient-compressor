@@ -22,9 +22,9 @@ export function ScanPanel() {
         <span>{fmt(scan.bytes)}</span>
         <span className="text-muted-foreground">{clock(scan.elapsed)}</span>
       </div>
-      {scan.folder && (
-        <p className="mt-1 truncate text-sm text-muted-foreground" title={scan.folder}>
-          Reading {shortPath(scan.folder)}
+      {(scan.status || scan.folder) && (
+        <p className="mt-1 truncate text-sm text-muted-foreground" title={scan.status || scan.folder} aria-live="polite">
+          {scan.status || "Reading " + shortPath(scan.folder)}
         </p>
       )}
       <Button size="sm" className="mt-4 bg-destructive text-white hover:bg-destructive/90" onClick={() => void api("/api/scancancel")}>

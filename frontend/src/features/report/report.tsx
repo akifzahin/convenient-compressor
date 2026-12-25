@@ -35,7 +35,7 @@ function buildRows(list: Item[]) {
 }
 
 export function Report() {
-  const { allItems, items, patch } = useApp()
+  const { allItems, items, scanNote, patch } = useApp()
   const all = useMemo(() => Object.values(allItems), [allItems])
   const rows = useMemo(() => buildRows(all), [all])
   const total = sum(all)
@@ -58,6 +58,7 @@ export function Report() {
   return (
     <div>
       <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">Here's what we found</h1>
+      {scanNote && <p className="mt-2 text-sm text-muted-foreground">Used the normal scan. {scanNote}</p>}
       <div className="mt-6">
         <Hero bytes={total} label={`across ${all.length} file${all.length === 1 ? "" : "s"}`} />
       </div>

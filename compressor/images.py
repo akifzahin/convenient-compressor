@@ -7,8 +7,10 @@ import stat
 import subprocess
 import threading
 import time
+from collections import namedtuple
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from .core import APP_DIR, Cancelled, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
+from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
 from .state import already_done, db_put
@@ -50,13 +52,45 @@ def _list_dir(d, kinds_exts):
     return d, subs, found
 
 
-def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, cancel=None):
+_Stat = namedtuple("_Stat", "st_size st_mtime")
+
+
+def _turbo_roots(roots, exts, add, kind_of, prog, cancel):
+    """Turbo-scans what it can. Returns the folders that still need the normal walk."""
+    left = []
+    for r in roots:
+        try:
+            found = list_folder(r, exts, SKIP_DIRS, prog, cancel)
+        except TurboCancelled:
+            raise Cancelled()
+        except TurboOff as e:
+            LOG.info("turbo scan not used for %s: %s", r, e)
+            if prog is not None:
+                prog["note"] = str(e)
+            left.append(r)
+            continue
+        except Exception as e:  # noqa - a damaged table must never stop a scan
+            LOG.exception("turbo scan failed for %s", r)
+            if prog is not None:
+                prog["note"] = "Turbo scan failed: %s" % str(e)[:120]
+            left.append(r)
+            continue
+        for path, size, mtime in found:
+            kind = kind_of(os.path.basename(path))
+            if kind:
+                add(kind, path, _Stat(size, mtime))
+    return left
+
+
+def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, cancel=None, turbo=False):
     """One pass over the folders. Returns {kind: [(path, size, mtime), ...]} sorted by path.
 
     Uses os.scandir: on Windows the size and date come with the folder listing,
     so there is no extra disk access per file.
     prog is an optional dict updated as files are found (images, videos, bytes, folder);
     cancel is an optional Event - when set, the scan raises Cancelled.
+    turbo reads the NTFS file table instead (see turbo.py); folders where that is not
+    possible are walked normally, with the reason left in prog["note"].
     """
     wanted = {"image": EXTS, "video": VIDEO_EXTS}
     out = {k: [] for k in kinds}
@@ -100,6 +134,8 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, 
 
     roots = [os.path.abspath(f) for f in folders]
     roots = [f for f in roots if os.path.isdir(f)]
+    if turbo and recursive:
+        roots = _turbo_roots(roots, {e for k in kinds for e in wanted[k]}, add, kind_of, prog, cancel)
     if roots:
         kinds_exts = [(k, wanted[k]) for k in kinds]
         # Several folders are read at the same time: the disk calls release Python's lock, so

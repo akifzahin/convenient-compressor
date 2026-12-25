@@ -14,6 +14,12 @@ if sys.version_info < (3, 8):
     input("Press Enter to close...")
     sys.exit(1)
 
+# ---- the Turbo scan helper (only used by the .exe; from source turbo.py runs itself) ----
+if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "--turbo-helper":
+    from compressor.turbo import helper_main
+    helper_main(sys.argv[2], sys.argv[3])
+    sys.exit(0)
+
 # ---- file/folder pickers run as a tiny separate process (tkinter likes the main thread) ----
 if __name__ == "__main__" and ("--pick" in sys.argv or "--pickfiles" in sys.argv):
     try:

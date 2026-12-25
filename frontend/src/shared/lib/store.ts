@@ -43,6 +43,7 @@ export interface ScanProgress {
   videos: number
   bytes: number
   folder: string
+  status: string
   elapsed: number
 }
 
@@ -59,6 +60,8 @@ interface AppState {
   allItems: Record<number, Item>
   scope: string
   scan: ScanProgress | null
+  turbo: boolean
+  scanNote: string
   preset: Preset
   vsize: VSize
   vspeed: VSpeed
@@ -90,6 +93,8 @@ export const useApp = create<AppState>()((set) => ({
   allItems: {},
   scope: "",
   scan: null,
+  turbo: true,
+  scanNote: "",
   preset: "balanced",
   vsize: "gameplay",
   vspeed: "cpu",
@@ -123,7 +128,7 @@ export const useApp = create<AppState>()((set) => ({
 // Keeps your place and your picks when the page is reloaded. It lives in this browser tab only.
 const SAVE_KEY = "cc-state-v1"
 const SAVED = [
-  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "items", "allItems", "scope",
+  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "turbo", "scanNote", "items", "allItems", "scope",
   "preset", "vsize", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "results",
   "since", "total", "startedAt", "outDirUsed",
 ] as const
