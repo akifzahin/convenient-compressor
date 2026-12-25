@@ -129,3 +129,29 @@ def test_background_scan_cancel(api, tmp_path):
     api("/api/scancancel", {})
     st = _wait_scan(api)
     assert st["state"] in ("cancelled", "done")
+
+
+def test_scan_many_folders_in_parallel(api, tmp_path):
+    for n in range(120):
+        d = tmp_path / ("a%d" % (n % 7)) / ("b%d" % n)
+        d.mkdir(parents=True)
+        (d / "p.png").write_bytes(b"y" * 3)
+    r = api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": True})
+    assert len(r["items"]) == 120
+
+
+def test_duplicates_from_scanned_items(api, tmp_path):
+    import time
+    for name in ("one.png", "two.png"):
+        (tmp_path / name).write_bytes(b"same-bytes" * 50)
+    (tmp_path / "other.png").write_bytes(b"different" * 50)
+    api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": True})
+    assert api("/api/dscan", {"fromitems": True}) == {"ok": True, "v": 2}
+    for _ in range(100):
+        st = api("/api/dstatus", {})
+        if st["state"] != "running":
+            break
+        time.sleep(0.1)
+    assert st["state"] == "done" and st["ngroups"] == 1
+    assert len(st["groups"][0]["files"]) == 2 and st["wasted"] == 500
+    assert "stage" in st and "bytes" in st and "elapsed" in st

@@ -7,10 +7,47 @@ import stat
 import subprocess
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from .core import APP_DIR, Cancelled, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
 from .state import already_done, db_put
+
+
+def _scan_workers():
+    try:
+        return max(1, min(32, int(os.environ.get("CC_SCAN_THREADS", "8"))))
+    except ValueError:
+        return 8
+
+
+def _list_dir(d, kinds_exts):
+    """Reads one folder. Returns (folder, subfolders, [(kind, path, stat), ...])."""
+    subs, found = [], []
+    try:
+        it = os.scandir(d)
+    except OSError:
+        return d, subs, found
+    with it:
+        for e in it:
+            name = e.name
+            if name.startswith("."):
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if name.lower() not in SKIP_DIRS:
+                        subs.append(e.path)
+                    continue
+                ext = os.path.splitext(name)[1].lower()
+                kind = next((k for k, xs in kinds_exts if ext in xs), None)
+                if not kind:
+                    continue
+                st = e.stat()
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                found.append((kind, e.path, st))
+    return d, subs, found
 
 
 def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, cancel=None):
@@ -61,39 +98,32 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, 
             if stat.S_ISREG(st.st_mode):
                 add(k, fpath, st)
 
-    for f in folders:
-        f = os.path.abspath(f)
-        if not os.path.isdir(f):
-            continue
-        stack = [f]
-        while stack:
-            d = stack.pop()
-            if cancel is not None and cancel.is_set():
-                raise Cancelled()
-            if prog is not None:
-                prog["folder"] = d
+    roots = [os.path.abspath(f) for f in folders]
+    roots = [f for f in roots if os.path.isdir(f)]
+    if roots:
+        kinds_exts = [(k, wanted[k]) for k in kinds]
+        # Several folders are read at the same time: the disk calls release Python's lock, so
+        # this is much faster than one folder after another. Results are gathered in this thread.
+        with ThreadPoolExecutor(max_workers=_scan_workers()) as ex:
+            pending = {ex.submit(_list_dir, r, kinds_exts) for r in roots}
             try:
-                it = os.scandir(d)
-            except OSError:
-                continue
-            with it:
-                for e in it:
-                    name = e.name
-                    if name.startswith("."):
-                        continue
-                    try:
-                        if e.is_dir(follow_symlinks=False):
-                            if recursive and name.lower() not in SKIP_DIRS:
-                                stack.append(e.path)
-                            continue
-                        k = kind_of(name)
-                        if not k:
-                            continue
-                        st = e.stat()
-                    except OSError:
-                        continue
-                    if stat.S_ISREG(st.st_mode):
-                        add(k, e.path, st)
+                while pending:
+                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for fut in done:
+                        d, subs, found = fut.result()
+                        if prog is not None:
+                            prog["folder"] = d
+                        for kind, path, st in found:
+                            add(kind, path, st)
+                        if recursive:
+                            for sd in subs:
+                                pending.add(ex.submit(_list_dir, sd, kinds_exts))
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+            except BaseException:
+                for fut in pending:
+                    fut.cancel()
+                raise
     for k in out:
         out[k].sort(key=lambda x: x[0].lower())
     return out

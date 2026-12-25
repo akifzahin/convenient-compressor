@@ -4,13 +4,14 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from .core import Cancelled, LOCK, LOG
 from .delete import recycle
 
 
 DUP = {"state": "idle", "phase": "", "done": 0, "total": 0, "groups": [], "error": "", "wasted": 0, "files": 0,
-       "cancel": threading.Event()}
+       "stage": 0, "bytes": 0, "sets": 0, "t0": 0.0, "t1": 0.0, "cancel": threading.Event()}
 
 
 def _hash_file(path, size):
@@ -39,7 +40,8 @@ def _hash_full(path):
 def dup_run(rows):
     d = DUP
     try:
-        d.update(state="running", phase="Grouping by file size...", done=0, total=0, groups=[], error="", wasted=0, files=0)
+        d.update(state="running", phase="Grouping by file size...", done=0, total=0, groups=[], error="", wasted=0, files=0,
+                 stage=1, bytes=0, sets=0, t0=time.time(), t1=0.0)
         by = {}
         for r in rows:
             if r["s"] > 0:
@@ -47,6 +49,7 @@ def dup_run(rows):
         cand = [(sz, ps) for sz, ps in by.items() if len(ps) > 1]
         d["total"] = sum(len(ps) for _, ps in cand)
         d["phase"] = "Comparing files that have the same size..."
+        d["stage"] = 2
 
         def stat_ns(pth):
             try:
@@ -64,6 +67,7 @@ def dup_run(rows):
                 hv = None
             with LOCK:
                 d["done"] += 1
+                d["bytes"] += min(sz, 2 << 20)
             return (sz, hv, pth)
 
         with ThreadPoolExecutor(max_workers=4) as ex:
@@ -75,6 +79,7 @@ def dup_run(rows):
             if r and r[1]:
                 sub.setdefault((r[0], r[1]), []).append(r[2])
         sub = {k: v for k, v in sub.items() if len(v) > 1}
+        d["sets"] = len(sub)
         big = [(k, v) for k, v in sub.items() if k[0] > (2 << 20)]
         d["total"] += sum(len(v) for _, v in big)
 
@@ -87,6 +92,7 @@ def dup_run(rows):
                 hv = None
             with LOCK:
                 d["done"] += 1
+                d["bytes"] += a[0]
             return (a[0], hv, a[1])
 
         final = {}
@@ -95,6 +101,7 @@ def dup_run(rows):
                 final[(sz, hv)] = ps
         if big:
             d["phase"] = "Confirming large files..."
+            d["stage"] = 3
             with ThreadPoolExecutor(max_workers=4) as ex:
                 res2 = list(ex.map(full, [(k[0], pth) for k, v in big for pth in v]))
             if d["cancel"].is_set():
@@ -123,6 +130,8 @@ def dup_run(rows):
     except Exception as e:  # noqa
         LOG.exception("duplicate scan failed")
         d.update(state="error", error="%s (details in logs/squeezer.log)" % str(e)[:200])
+    finally:
+        d["t1"] = time.time()
 
 
 def dup_delete(remove, permanent=False):

@@ -27,15 +27,15 @@ function buildRows(list: Item[]) {
     byDir.set(d, [...(byDir.get(d) ?? []), i])
   }
   const dirs = [...byDir.entries()].sort((a, b) => sum(b[1]) - sum(a[1]))
-  const folder: Row[] = dirs.slice(0, 6).map(([d, v]) => toRow(baseName(d), sum(v), v.length))
+  const folder: Row[] = dirs.slice(0, 6).map(([d, v]) => toRow(baseName(d), sum(v), v.length, v))
   const rest = dirs.slice(6).flatMap(([, v]) => v)
-  if (rest.length) folder.push(toRow(`${dirs.length - 6} other folders`, sum(rest), rest.length))
+  if (rest.length) folder.push(toRow(`${dirs.length - 6} smaller folders`, sum(rest), rest.length, rest, true))
 
   return { type, folder }
 }
 
 export function Report() {
-  const { allItems, items, folders, recursive, patch } = useApp()
+  const { allItems, items, patch } = useApp()
   const all = useMemo(() => Object.values(allItems), [allItems])
   const rows = useMemo(() => buildRows(all), [all])
   const total = sum(all)
@@ -67,7 +67,7 @@ export function Report() {
       </div>
 
       <div className="mt-10 space-y-5">
-        <SpaceMap rows={rows.folder} items={all} />
+        <SpaceMap rows={rows.folder} items={all} onPick={pick} />
         <div className="grid gap-5 md:grid-cols-2">
           <BigFiles items={all} />
           <TimelineGrid items={all} />
@@ -79,7 +79,7 @@ export function Report() {
       </div>
 
       <div className="mt-10">
-        <Duplicates folders={folders} recursive={recursive} onRemoved={dropPaths} />
+        <Duplicates totalBytes={total} onRemoved={dropPaths} />
       </div>
 
       <div className="mt-10 flex flex-wrap items-center justify-end gap-3">

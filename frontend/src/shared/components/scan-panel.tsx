@@ -1,10 +1,9 @@
 import { Button } from "@/shared/ui/button"
 import { Progress } from "@/shared/ui/progress"
 import { api } from "@/shared/lib/api"
-import { fmt } from "@/shared/lib/format"
+import { clock, fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
 
-const clock = (s: number) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0")
 const shortPath = (p: string) => p.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")
 
 // Live numbers while the folders are being read. Shows nothing when no scan is running.
@@ -28,7 +27,7 @@ export function ScanPanel() {
           Reading {shortPath(scan.folder)}
         </p>
       )}
-      <Button variant="outline" size="sm" className="mt-4" onClick={() => void api("/api/scancancel")}>
+      <Button size="sm" className="mt-4 bg-destructive text-white hover:bg-destructive/90" onClick={() => void api("/api/scancancel")}>
         Cancel
       </Button>
     </div>

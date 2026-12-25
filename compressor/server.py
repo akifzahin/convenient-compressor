@@ -586,17 +586,27 @@ class H(BaseHTTPRequestHandler):
                 files, found = bench_pick(str(body.get("folder") or ""), body.get("kind") or "image", 4)
                 return self._json({"files": files, "found": found})
             if path == "/api/dscan":
-                if RS["state"] != "done":
-                    return self._json({"error": "Scan first."})
                 if DUP["state"] == "running":
                     return self._json({"error": "already running"})
+                if body.get("fromitems"):
+                    with LOCK:
+                        rows = [{"p": it["path"], "s": it["size"]} for it in ITEMS.values()]
+                    if not rows:
+                        return self._json({"error": "Scan your folders first."})
+                else:
+                    if RS["state"] != "done":
+                        return self._json({"error": "Scan first."})
+                    rows = list(RS["rows"])
+                DUP.update(state="running", stage=1, done=0, total=0, bytes=0, sets=0, groups=[], error="", t0=time.time(), t1=0.0)
                 DUP["cancel"] = threading.Event()
-                threading.Thread(target=dup_run, args=(list(RS["rows"]),), daemon=True).start()
-                return self._json({"ok": True})
+                threading.Thread(target=dup_run, args=(rows,), daemon=True).start()
+                return self._json({"ok": True, "v": 2})
             if path == "/api/dstatus":
                 d = DUP
+                elapsed = round((d["t1"] or time.time()) - d["t0"], 1) if d["t0"] else 0
                 return self._json({"state": d["state"], "phase": d["phase"], "done": d["done"], "total": d["total"],
                                    "error": d["error"], "wasted": d["wasted"], "files": d["files"],
+                                   "stage": d["stage"], "bytes": d["bytes"], "sets": d["sets"], "elapsed": elapsed,
                                    "ngroups": len(d["groups"]),
                                    "groups": d["groups"][:300] if d["state"] == "done" else []})
             if path == "/api/dcancel":
