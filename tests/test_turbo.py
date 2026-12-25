@@ -108,6 +108,32 @@ def test_unknown_folder_and_wrong_filesystem_are_refused():
         turbo.scan_volume(lambda o, n: bytes(n), 5, EXTS)
 
 
+def test_file_table_is_read_again_only_when_needed(monkeypatch):
+    import contextlib
+
+    reads, stamp = [], [(1, 100)]
+
+    def fake_open(drive):
+        reads.append(drive)
+        return contextlib.nullcontext(), sample()
+
+    monkeypatch.setattr(turbo, "_TABLES", {})
+    monkeypatch.setattr(turbo, "open_volume", fake_open)
+    monkeypatch.setattr(turbo, "change_stamp", lambda drive: stamp[0])
+    turbo._table_for("C", EXTS, "a", None)
+    turbo._table_for("C", EXTS, "b", None)  # nothing changed: reused
+    assert len(reads) == 1
+    stamp[0] = (1, 101)
+    turbo._table_for("C", EXTS, "b", None)  # same scan: reused
+    assert len(reads) == 1
+    turbo._table_for("C", EXTS, "c", None)  # a later scan after a change: read again
+    assert len(reads) == 2
+    stamp[0] = None  # no change journal: never reused between scans
+    turbo._table_for("C", EXTS, "d", None)
+    turbo._table_for("C", EXTS, "e", None)
+    assert len(reads) == 4
+
+
 def _admin_on_ntfs(path):
     if os.name != "nt" or not ctypes.windll.shell32.IsUserAnAdmin():
         return False
@@ -139,6 +165,7 @@ def test_matches_a_normal_listing_on_a_real_drive(tmp_path):
             st = os.stat(os.path.join(root, n))
             want.append((os.path.relpath(os.path.join(root, n), tmp_path).replace("\\", "/"), st.st_size, int(st.st_mtime)))
     assert sorted((p, s) for p, s, _ in got) == sorted((p, s) for p, s, _ in want)
+    assert turbo.change_stamp(drive) is None or len(turbo.change_stamp(drive)) == 2
     times = {p: m for p, _, m in want}
     assert all(abs(times[p] - m) <= 2 for p, _, m in got)
 
@@ -156,6 +183,7 @@ def test_app_and_helper_talk_to_each_other(monkeypatch, tmp_path):
     monkeypatch.setattr(turbo, "open_volume", lambda drive: (contextlib.nullcontext(), sample()))
     monkeypatch.setattr(turbo, "_volume_of", lambda path: ("C", 24))
     monkeypatch.setitem(turbo._HELPER, "conn", conn)
+    monkeypatch.setattr(turbo, "_TABLES", {})
     prog = {}
     got = turbo.list_folder(str(tmp_path), EXTS, ["node_modules"], prog)
     assert (str(tmp_path / "PS5" / "clip.mp4"), 30, 1000) in got and len(got) == 3

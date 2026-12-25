@@ -119,7 +119,7 @@ export function Welcome() {
       <ul className="mt-12 grid gap-3 sm:grid-cols-2">
         {POINTS.map(({ icon: Icon, title, text }) => (
           <li key={title} className="flex items-start gap-3 rounded-xl border bg-card p-4">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-data/15 text-data">
               <Icon className="size-5" />
             </span>
             <div>

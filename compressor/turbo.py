@@ -149,16 +149,14 @@ def _mft_layout(read_at):
     return cluster, record, runs, size
 
 
-def scan_volume(read_at, target, exts, skip_dirs=(), progress=None):
-    """Lists media files under one folder.
+def read_table(read_at, exts, progress=None):
+    """Reads the whole file table once: every folder, and every file with one of these endings.
 
-    read_at(offset, length) reads the raw drive. target is the folder's record number.
-    Returns [(path relative to the folder, size, mtime), ...].
+    read_at(offset, length) reads the raw drive.
     progress(done, total) is called between chunks; it may raise to stop the scan.
     """
     cluster, record, runs, total = _mft_layout(read_at)
     suffixes = tuple(e.lower() for e in exts)
-    skip = {s.lower() for s in skip_dirs}
     names, sizes, times, dirs = {}, {}, {}, set()
     unpack = struct.unpack_from
     done, number = 0, 0
@@ -214,7 +212,16 @@ def scan_volume(read_at, target, exts, skip_dirs=(), progress=None):
                 progress(done, total)
         if done >= total:
             break
+    return {"suffixes": suffixes, "names": names, "sizes": sizes, "times": times, "dirs": dirs}
 
+
+def list_under(table, target, skip_dirs=()):
+    """The media files under one folder, from a table already read.
+
+    target is the folder's record number. Returns [(path relative to the folder, size, mtime), ...].
+    """
+    suffixes, names, sizes, times, dirs = (table[k] for k in ("suffixes", "names", "sizes", "times", "dirs"))
+    skip = {s.lower() for s in skip_dirs}
     memo = {target: ""}
 
     def folder(rec_no):
@@ -250,6 +257,63 @@ def scan_volume(read_at, target, exts, skip_dirs=(), progress=None):
             if rel is not None:
                 out.append((rel + "/" + name if rel else name, sizes.get(key, 0), times.get(key, 0)))
     return out
+
+
+def scan_volume(read_at, target, exts, skip_dirs=(), progress=None):
+    """Reads the table and lists one folder."""
+    return list_under(read_table(read_at, exts, progress), target, skip_dirs)
+
+
+# ---------------------------------------------------------------- keeping the table
+
+_TABLES = {}  # drive letter -> the last table read from it. Lives as long as the helper (one app session).
+
+
+def change_stamp(drive):
+    """Changes whenever anything on the drive changes (the NTFS change journal). None if unknown."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                   wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                       ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.CreateFileW("\\\\.\\%s:" % drive, 0x80000000, 3, None, 3, 0, None)  # read, shared, open existing
+    if handle == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        out = ctypes.create_string_buffer(80)
+        got = wintypes.DWORD()
+        # FSCTL_QUERY_USN_JOURNAL: journal id, first entry, next entry
+        if not kernel.DeviceIoControl(handle, 0x000900F4, None, 0, out, len(out), ctypes.byref(got), None) or got.value < 24:
+            return None
+        journal, _first, following = struct.unpack_from("<Qqq", out.raw)
+        return (journal, following)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _table_for(drive, exts, batch, progress):
+    """The table for a drive. Reused within one scan, and later only if nothing on the drive changed."""
+    suffixes = tuple(e.lower() for e in exts)
+    stamp = change_stamp(drive)  # taken before reading, so a change during the read is noticed next time
+    old = _TABLES.get(drive)
+    if old and old["table"]["suffixes"] == suffixes:
+        if (batch and old["batch"] == batch) or (stamp is not None and old["stamp"] == stamp):
+            old["batch"] = batch
+            return old["table"]
+    _TABLES.pop(drive, None)
+    while len(_TABLES) > 1:  # keep at most two drives in memory
+        _TABLES.pop(next(iter(_TABLES)))
+    f, read_at = open_volume(drive)
+    with f:
+        table = read_table(read_at, exts, progress)
+    _TABLES[drive] = {"table": table, "stamp": stamp, "batch": batch}
+    return table
 
 
 def open_volume(drive):
@@ -290,9 +354,8 @@ def _serve_one(conn, req):
         drive = str(req["drive"]).upper()
         if len(drive) != 1 or not "A" <= drive <= "Z":
             raise TurboOff("Bad drive letter.")
-        f, read_at = open_volume(drive)
-        with f:
-            found = scan_volume(read_at, int(req["target"]), req["exts"], req["skip"], progress)
+        table = _table_for(drive, req["exts"], req.get("batch"), progress)
+        found = list_under(table, int(req["target"]), req["skip"])
         for i in range(0, len(found), 20000):
             _send(conn, {"files": found[i:i + 20000]})
         _send(conn, {"done": True})
@@ -373,7 +436,7 @@ def _start_helper():
         listener.close()
 
 
-def list_folder(folder, exts, skip_dirs, prog=None, cancel=None):
+def list_folder(folder, exts, skip_dirs, prog=None, cancel=None, batch=None):
     """[(full path, size, mtime), ...] for one folder and everything inside it, or raises TurboOff."""
     drive, target = _volume_of(folder)
 
@@ -390,7 +453,7 @@ def list_folder(folder, exts, skip_dirs, prog=None, cancel=None):
                 _HELPER["conn"] = _start_helper()
             conn = _HELPER["conn"]
             status("Reading the drive's file table...")
-            _send(conn, {"op": "scan", "drive": drive, "target": target, "exts": sorted(exts), "skip": sorted(skip_dirs)})
+            _send(conn, {"op": "scan", "drive": drive, "target": target, "exts": sorted(exts), "skip": sorted(skip_dirs), "batch": batch})
             files, asked = [], False
             while True:
                 if cancel is not None and cancel.is_set() and not asked:

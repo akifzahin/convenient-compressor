@@ -2,6 +2,7 @@
 import math
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -58,9 +59,10 @@ _Stat = namedtuple("_Stat", "st_size st_mtime")
 def _turbo_roots(roots, exts, add, kind_of, prog, cancel):
     """Turbo-scans what it can. Returns the folders that still need the normal walk."""
     left = []
+    batch = secrets.token_hex(8)  # folders on the same drive in this scan share one read of the file table
     for r in roots:
         try:
-            found = list_folder(r, exts, SKIP_DIRS, prog, cancel)
+            found = list_folder(r, exts, SKIP_DIRS, prog, cancel, batch)
         except TurboCancelled:
             raise Cancelled()
         except TurboOff as e:

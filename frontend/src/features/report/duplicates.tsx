@@ -212,7 +212,7 @@ function SetCard({
     <li className="rounded-xl border p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-data/15 text-data">
             <Icon className="size-5" />
           </span>
           <div className="min-w-0">
@@ -422,7 +422,7 @@ export function Duplicates({ totalBytes, onRemoved }: { totalBytes: number; onRe
   return (
     <section className="rounded-2xl border bg-card p-5">
       <div className="flex items-start gap-4">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-primary">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-data/15 text-data">
           <Copy className="size-5" />
         </span>
         <div className="min-w-0 flex-1">

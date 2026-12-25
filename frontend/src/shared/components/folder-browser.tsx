@@ -117,14 +117,14 @@ export function FolderBrowser({
               onClick={() => void open(d.path)}
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              {atRoots && d.name.startsWith("Drive") ? <HardDrive className="size-5 text-primary" /> : <Folder className="size-5 text-primary" />}
+              {atRoots && d.name.startsWith("Drive") ? <HardDrive className="size-5 text-data" /> : <Folder className="size-5 text-data" />}
               <span className="truncate">{d.name}</span>
             </button>
           ))}
           {files.map((f) => (
             <label key={f.path} className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-accent">
               <input type="checkbox" className="size-4 accent-primary" checked={picked.includes(f.path)} onChange={() => toggle(f.path)} />
-              {f.kind === "video" ? <FileVideo className="size-5 text-primary" /> : <ImageIcon className="size-5 text-primary" />}
+              {f.kind === "video" ? <FileVideo className="size-5 text-data" /> : <ImageIcon className="size-5 text-data" />}
               <span className="min-w-0 flex-1 truncate">{f.name}</span>
               <span className="text-sm text-muted-foreground tabular-nums">{fmt(f.size)}</span>
             </label>

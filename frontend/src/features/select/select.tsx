@@ -16,7 +16,7 @@ const VIDEO_FILE = /\.(mp4|mov|mkv|avi|wmv|m4v|webm|ts|mts|m2ts|flv)$/i
 function Row({ icon: Icon, name, meta, onRemove }: { icon: LucideIcon; name: string; meta: string; onRemove: () => void }) {
   return (
     <li className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-data/15 text-data">
         <Icon className="size-5" />
       </span>
       <div className="min-w-0 flex-1">
@@ -61,7 +61,7 @@ export function Select() {
       <div className={cn("rounded-2xl border bg-card px-6 text-center", empty ? "py-12" : "py-5")}>
         {empty && (
           <>
-            <FolderOpen className="mx-auto size-10 text-primary" />
+            <FolderOpen className="mx-auto size-10 text-data" />
             <p className="mt-3 text-muted-foreground">Nothing added yet</p>
           </>
         )}
