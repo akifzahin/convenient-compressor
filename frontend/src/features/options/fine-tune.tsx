@@ -6,6 +6,7 @@ import { Input } from "@/shared/ui/input"
 import { ChoiceCards, type Opt } from "@/shared/components/choice-cards"
 import { useApp, type ImgFmt, type MaxSide, type Preset, type VAudio, type VCodec, type VFps, type VRes, type VSpeed } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
+import { FullFFmpeg } from "@/features/options/full-ffmpeg"
 
 const PRESETS: Opt<Preset>[] = [
   { value: "balanced", title: "Recommended", hint: "Looks identical, much smaller" },
@@ -172,6 +173,7 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
           <Pick label="Sound" list={AUDIO} value={vaudio} onChange={(v) => patch({ vaudio: v })} />
           <h3 className="pt-1 font-semibold">Save videos as</h3>
           <ChoiceCards options={codecs} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
+          {ff?.path && ff.av1 === false && <FullFFmpeg />}
           <h3 className="pt-1 font-semibold">Speed</h3>
           <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
           {protectBox("Skip HDR videos, so their colours are not washed out")}

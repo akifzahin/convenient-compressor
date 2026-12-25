@@ -1,0 +1,20 @@
+name: FFmpeg download
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - compressor/ffmpeg.py
+      - scripts/check_ffmpeg_download.py
+      - .github/workflows/ffmpeg-download.yml
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - run: python scripts/check_ffmpeg_download.py

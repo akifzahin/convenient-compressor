@@ -8,7 +8,8 @@ import threading
 from .core import APP_DIR, APP_TITLE, DATA_DIR, Cancelled, GPU_Q, LOG, OPT
 
 
-FF_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+# BtbN's "gpl" builds: they include the AV1 encoder (SVT-AV1) and come as a zip, which Python can open.
+FF_BASE = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 FF_ANY_OS = [False]  # tests only: allow the Windows download logic to run elsewhere
 NOWIN = 0x08000000 if os.name == "nt" else 0
 _FF = {"enc": {}, "ver": {}, "gpu": {}}
@@ -266,8 +267,30 @@ def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=Non
     return rc, errs, note
 
 
+def pick_build(listing):
+    """Chooses from BtbN's checksum list: (file name, sha256) of the newest release build, else the daily master build."""
+    best, master = None, None
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            continue
+        sha, name = parts[0].lower(), parts[1].lstrip("*")
+        m = re.fullmatch(r"ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl-\d+\.\d+\.zip", name)
+        if m:
+            ver = (int(m.group(1)), int(m.group(2)))
+            if best is None or ver > best[0]:
+                best = (ver, name, sha)
+        elif name == "ffmpeg-master-latest-win64-gpl.zip":
+            master = (name, sha)
+    if best:
+        return best[1], best[2]
+    if master:
+        return master
+    raise RuntimeError("could not find the right download in the list")
+
+
 def install_ffmpeg(log=print, prog=None):
-    """Windows: download the official 'release essentials' build (gyan.dev), check its SHA-256, unpack ffmpeg.exe
+    """Windows: download BtbN's full FFmpeg build, check its SHA-256, unpack ffmpeg.exe
     (and ffprobe.exe) into the 'ffmpeg' folder next to the program."""
     import tempfile
     import urllib.request
@@ -277,15 +300,13 @@ def install_ffmpeg(log=print, prog=None):
         raise RuntimeError("automatic download is Windows-only - install FFmpeg with your package manager")
     hdr = {"User-Agent": APP_TITLE}
     log("Checking the download...")
-    with urllib.request.urlopen(urllib.request.Request(FF_URL + ".sha256", headers=hdr), timeout=30) as r:
-        want = (r.read(300).decode("ascii", "replace").split() or [""])[0].lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", want):
-        raise RuntimeError("could not read the checksum of the download")
+    with urllib.request.urlopen(urllib.request.Request(FF_BASE + "checksums.sha256", headers=hdr), timeout=30) as r:
+        name, want = pick_build(r.read(200000).decode("ascii", "replace"))
     fd, tmpzip = tempfile.mkstemp(suffix=".zip")
     os.close(fd)
     try:
         h = hashlib.sha256()
-        with urllib.request.urlopen(urllib.request.Request(FF_URL, headers=hdr), timeout=60) as r, open(tmpzip, "wb") as f:
+        with urllib.request.urlopen(urllib.request.Request(FF_BASE + name, headers=hdr), timeout=60) as r, open(tmpzip, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             got = 0
             while True:

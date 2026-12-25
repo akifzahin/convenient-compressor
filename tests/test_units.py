@@ -55,3 +55,11 @@ def test_scan_all_raises_when_cancelled(tmp_path):
     ev.set()
     with pytest.raises(Cancelled):
         scan_all([str(tmp_path)], True, ("image",), (), None, ev)
+
+
+def test_pick_build_prefers_newest_release_and_falls_back_to_master():
+    a, b, c = "a" * 64, "b" * 64, "c" * 64
+    listing = "%s  ffmpeg-master-latest-win64-gpl.zip\n%s  ffmpeg-n7.1-latest-win64-gpl-7.1.zip\n" % (a, b)
+    listing += "%s  ffmpeg-n10.0-latest-win64-gpl-10.0.zip\n%s  ffmpeg-n10.0-latest-win64-gpl-shared-10.0.zip\n" % (c, a)
+    assert S.pick_build(listing) == ("ffmpeg-n10.0-latest-win64-gpl-10.0.zip", c)
+    assert S.pick_build("%s  ffmpeg-master-latest-win64-gpl.zip\n" % a) == ("ffmpeg-master-latest-win64-gpl.zip", a)

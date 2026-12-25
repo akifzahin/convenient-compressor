@@ -1,0 +1,40 @@
+import { useState } from "react"
+import { Button } from "@/shared/ui/button"
+import { api, sleep, type FFInfo, type FFStatus } from "@/shared/lib/api"
+import { useApp } from "@/shared/lib/store"
+
+// Shown when the installed FFmpeg has no AV1 encoder: replaces it with the full build.
+export function FullFFmpeg() {
+  const { patch } = useApp()
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState("")
+
+  const get = async () => {
+    setBusy(true)
+    setMsg("Starting...")
+    await api("/api/ffinstall")
+    let s: FFStatus
+    do {
+      await sleep(800)
+      s = await api<FFStatus>("/api/ffstatus")
+      setMsg(s.msg)
+    } while (s.state !== "done" && s.state !== "error")
+    if (s.state === "error") {
+      setMsg("That didn't work: " + s.error)
+    } else {
+      const ff = await api<FFInfo>("/api/ffinfo", { gpu: true })
+      patch({ ff })
+      setMsg(ff.av1 ? "" : "Downloaded, but the app is still using your other FFmpeg.")
+    }
+    setBusy(false)
+  }
+
+  return (
+    <div className="space-y-1">
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => void get()}>
+        Get the full FFmpeg to use AV1
+      </Button>
+      {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
+    </div>
+  )
+}
