@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { api, type Item, type PreviewResp } from "@/shared/lib/api"
@@ -15,6 +15,9 @@ export function PreviewSlider({ list }: { list: Item[] }) {
   const [res, setRes] = useState<PreviewResp | null>(null)
   const [pos, setPos] = useState(50)
   const [sample, setSample] = useState(0)
+
+  // An old comparison would be misleading once the choices change.
+  useEffect(() => setRes(null), [preset, vsize, vspeed, imgfmt, vcodec])
 
   const pool = kind === "image" ? photos : videos
   const pick = pool.length ? pool[Math.min(pool.length - 1, Math.floor(pool.length / 2) + sample) % pool.length] : null
@@ -38,8 +41,8 @@ export function PreviewSlider({ list }: { list: Item[] }) {
 
   const canVideo = videos.length > 0 && !!ff?.path
   return (
-    <section className="space-y-3">
-      <h2 className="display text-xl font-bold">Check the quality yourself</h2>
+    <section className="space-y-3 rounded-2xl border bg-card p-5">
+      <h2 className="display text-lg font-bold">Before and after</h2>
       <p className="text-sm text-muted-foreground">
         Compresses one of your files with the choices above, then shows it next to the original. Nothing is saved.
       </p>

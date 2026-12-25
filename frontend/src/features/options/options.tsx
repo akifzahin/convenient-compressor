@@ -1,44 +1,28 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/shared/ui/button"
-import { Checkbox } from "@/shared/ui/checkbox"
-import { Input } from "@/shared/ui/input"
-import { ChoiceCards, type Opt } from "@/shared/components/choice-cards"
-import { SpeedCheck } from "./speed-check"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { FolderBrowser } from "@/shared/components/folder-browser"
+import { FineTune } from "@/features/options/fine-tune"
+import { GOALS, goalOf } from "@/features/options/goals"
 import { PreviewSlider } from "@/features/options/preview-slider"
 import { api, sleep, type EstStatus, type FFInfo, type StartResp } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
-import { DEFAULT_OPTS, useApp, type ImgFmt, type Preset, type VCodec, type VSize, type VSpeed } from "@/shared/lib/store"
-
-const PRESETS: Opt<Preset>[] = [
-  { value: "balanced", title: "Recommended", hint: "Looks identical, much smaller" },
-  { value: "max", title: "Smallest", hint: "Tiny files, tiny quality drop" },
-  { value: "high", title: "Best quality", hint: "Extra safe, bigger files" },
-  { value: "archive", title: "Lossless", hint: "Pixel-perfect copy" },
-]
-
-const VSIZES: Opt<VSize>[] = [
-  { value: "gameplay", title: "Small (480p)", hint: "Gameplay clips, quick to upload" },
-  { value: "balanced", title: "Standard (1080p)", hint: "Good for most videos" },
-  { value: "high", title: "High quality (1080p)", hint: "Sharper, bigger" },
-  { value: "keep4k", title: "Keep 4K", hint: "Only shrinks the file" },
-]
-
-const IMG_FORMATS: Opt<ImgFmt>[] = [
-  { value: "webp", title: "WebP", hint: "Smallest. Google Photos and most apps open it" },
-  { value: "jpeg", title: "JPEG", hint: "Opens everywhere, a bit bigger" },
-]
-
-const VCODECS: Opt<VCodec>[] = [
-  { value: "hevc", title: "H.265 (HEVC)", hint: "Smallest. Modern phones and PCs" },
-  { value: "h264", title: "H.264", hint: "Opens everywhere, bigger files" },
-]
+import { DEFAULT_OPTS, useApp } from "@/shared/lib/store"
+import { cn } from "@/shared/lib/utils"
 
 interface Estimate {
   before: number
   after: number
+  seconds: number | null
   guess: boolean
+}
+
+// A rough, honest length of time.
+function howLong(seconds: number) {
+  if (seconds < 90) return "about a minute"
+  if (seconds < 90 * 60) return `about ${Math.round(seconds / 60)} minutes`
+  const hours = seconds / 3600
+  return `about ${hours < 10 ? Math.round(hours * 2) / 2 : Math.round(hours)} hours`
 }
 
 export function Options() {
@@ -50,24 +34,19 @@ export function Options() {
 
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
-  const photos = list.filter((i) => i.kind === "image")
-  const videos = list.filter((i) => i.kind === "video")
-  const sum = (a: { size: number }[]) => a.reduce((s, i) => s + i.size, 0)
+  const totals = useMemo(() => {
+    const t = { photos: 0, videos: 0, bytes: 0, video: list.find((i) => i.kind === "video") }
+    for (const i of list) {
+      t.bytes += i.size
+      if (i.kind === "image") t.photos++
+      else t.videos++
+    }
+    return t
+  }, [list])
 
   useEffect(() => {
     if (!ff || (ff.path && ff.gpu === undefined)) void api<FFInfo>("/api/ffinfo", { gpu: true }).then((f) => patch({ ff: f }))
   }, [ff, patch])
-
-  const speeds: Opt<VSpeed>[] = [
-    {
-      value: "gpu",
-      title: "Fast",
-      hint: ff?.gpu ? "Uses your NVIDIA graphics card" : ff?.gpu === undefined ? "Checking your graphics card..." : "Needs an NVIDIA card (not found)",
-      disabled: !ff?.gpu,
-    },
-    { value: "cpu", title: "Smaller files", hint: "Processor, medium speed" },
-    { value: "slow", title: "Smallest files", hint: "Processor, slow, best for archiving" },
-  ]
 
   // How much will it save? A background test on a few samples, restarted when the choices change.
   useEffect(() => {
@@ -96,13 +75,15 @@ export function Options() {
         }
         let before = 0
         let after = 0
+        let seconds: number | null = 0
         for (const part of [s.result.images, s.result.videos]) {
           if (part) {
             before += part.bytes
             after += part.after
+            seconds = seconds === null || part.seconds == null ? null : seconds + part.seconds
           }
         }
-        setEst({ before, after, guess: s.result.videos?.how === "guess" })
+        setEst({ before, after, seconds, guess: s.result.videos?.how === "guess" })
         return
       }
     }, 400)
@@ -144,154 +125,78 @@ export function Options() {
     patch({ step: "progress", results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
   }
 
+  const goal = goalOf({ preset, imgfmt, vsize, vcodec, vspeed }, !!ff?.gpu, totals.photos > 0, totals.videos > 0)
   const saving = est && est !== "error" ? Math.max(0, est.before - est.after) : 0
   const percent = est && est !== "error" && est.before ? Math.round((saving / est.before) * 100) : 0
 
   return (
     <div>
-      <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">
-        {list.length} file{list.length === 1 ? "" : "s"} found
-      </h1>
-      <p className="mt-3 text-muted-foreground">
-        {[
-          photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}, ${fmt(sum(photos))}` : "",
-          videos.length ? `${videos.length} video${videos.length === 1 ? "" : "s"}, ${fmt(sum(videos))}` : "",
-        ]
-          .filter(Boolean)
-          .join("  ·  ")}
-      </p>
-      {scope && (
-        <p className="mt-2 text-sm text-muted-foreground">
-          Only compressing: {scope}.{" "}
-          <button className="font-semibold text-primary underline" onClick={() => patch({ items: allItems, scope: "" })}>
-            Use all {Object.keys(allItems).length} files instead
-          </button>
-        </p>
-      )}
-
-      <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-9">
-          {photos.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="display text-xl font-bold">Photos and screenshots</h2>
-              <ChoiceCards options={PRESETS} value={preset} onChange={(v) => patch({ preset: v })} />
-              <h3 className="pt-2 font-semibold">Save photos as</h3>
-              <ChoiceCards options={IMG_FORMATS} value={imgfmt} onChange={(v) => patch({ imgfmt: v })} />
-            </section>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="display text-3xl font-extrabold tracking-tight sm:text-4xl">How small should they get?</h1>
+          <p className="mt-2 text-muted-foreground">
+            {list.length.toLocaleString()} file{list.length === 1 ? "" : "s"}, {fmt(totals.bytes)}. Your originals are not touched.
+          </p>
+          {scope && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Only compressing: {scope}.{" "}
+              <button className="font-semibold text-primary underline" onClick={() => patch({ items: allItems, scope: "" })}>
+                Use all {Object.keys(allItems).length.toLocaleString()} files instead
+              </button>
+            </p>
           )}
+        </div>
+        <Button variant="outline" onClick={() => patch({ step: "select" })}>
+          Change files
+        </Button>
+      </div>
 
-          {videos.length > 0 && (
-            <>
-              <section className="space-y-3">
-                <h2 className="display text-xl font-bold">Video size</h2>
-                <ChoiceCards options={VSIZES} value={vsize} onChange={(v) => patch({ vsize: v })} />
-              </section>
-              <section className="space-y-3">
-                <h2 className="display text-xl font-bold">Video speed</h2>
-                <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
-                {videos[0] && <SpeedCheck file={videos[0].path} name={videos[0].name} disabled={!ff?.path} />}
-                <h3 className="pt-2 font-semibold">Save videos as</h3>
-                <ChoiceCards options={VCODECS} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
-                {ff && !ff.path && (
-                  <div className="rounded-lg bg-[var(--warning-bg)] p-3 text-sm">
-                    {ff.handbrake
-                      ? "FFmpeg isn't installed, so HandBrake will be used (slower, bigger files). "
-                      : "Videos need FFmpeg and will be skipped without it. "}
-                    <button className="font-semibold underline" onClick={() => patch({ step: "setup" })}>
-                      Set up FFmpeg
-                    </button>
-                  </div>
-                )}
-              </section>
-            </>
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-5">
+          <div role="group" aria-label="What matters most" className="grid gap-3 sm:grid-cols-3">
+            {GOALS.map((g) => {
+              const on = goal === g.id
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => patch({ ...g.set, vspeed: ff?.gpu ? "gpu" : "cpu" })}
+                  className={cn(
+                    "flex flex-col gap-1.5 rounded-2xl border-2 p-4 text-left transition outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    on ? "border-primary bg-primary/10" : "border-border bg-card hover:border-primary/60",
+                  )}
+                >
+                  <span className="text-lg font-bold">{g.title}</span>
+                  <span className="text-sm text-muted-foreground">{g.hint}</span>
+                  {on && saving > 0 && <span className="font-semibold text-data">Saves about {fmt(saving)}</span>}
+                </button>
+              )
+            })}
+          </div>
+          {!goal && <p className="text-sm text-muted-foreground">Custom: you set the details yourself. Pick a goal to reset them.</p>}
+
+          {totals.videos > 0 && ff && !ff.path && (
+            <div className="rounded-lg bg-[var(--warning-bg)] p-3 text-sm">
+              {ff.handbrake ? "FFmpeg isn't installed, so HandBrake will be used (slower, bigger files). " : "Videos need FFmpeg and will be skipped without it. "}
+              <button className="font-semibold underline" onClick={() => patch({ step: "setup" })}>
+                Set up FFmpeg
+              </button>
+            </div>
           )}
-
-          <section className="space-y-3">
-            <h2 className="display text-xl font-bold">Where do the smaller copies go?</h2>
-            <ChoiceCards
-              options={[
-                { value: "same", title: "Next to the originals", hint: "Easy to find" },
-                { value: "other", title: "A folder I pick", hint: "Keeps things tidy" },
-              ]}
-              value={outMode}
-              onChange={(v) => patch({ outMode: v })}
-            />
-            {outMode === "other" && (
-              <div className="flex gap-2">
-                <Input value={outDir} onChange={(e) => patch({ outDir: e.target.value })} placeholder="Folder for the smaller copies" />
-                <Button variant="secondary" onClick={() => setBrowse(true)}>
-                  Choose
-                </Button>
-              </div>
-            )}
-          </section>
 
           <PreviewSlider list={list} />
-
-          <details className="rounded-xl border bg-card p-4">
-            <summary className="cursor-pointer font-semibold">More options</summary>
-            <div className="mt-4 space-y-4 text-sm">
-              <label className="flex items-center gap-2">
-                <Checkbox checked={more.skip_hevc} onCheckedChange={(v) => patch({ more: { ...more, skip_hevc: v === true } })} />
-                Skip videos that are already H.265 (they rarely shrink)
-              </label>
-              <label className="flex flex-wrap items-center gap-2">
-                Skip photos smaller than
-                <Input
-                  type="number"
-                  min={0}
-                  className="w-24"
-                  value={more.min_img_kb}
-                  onChange={(e) => patch({ more: { ...more, min_img_kb: Math.max(0, Number(e.target.value) || 0) } })}
-                />
-                KB
-              </label>
-              <label className="flex flex-wrap items-center gap-2">
-                Photo details (date, camera, location)
-                <select
-                  className="rounded-md border bg-background px-2 py-1.5"
-                  value={more.meta}
-                  onChange={(e) => patch({ more: { ...more, meta: e.target.value as typeof more.meta } })}
-                >
-                  <option value="keep">Keep everything</option>
-                  <option value="gps">Remove the location only</option>
-                  <option value="all">Remove all details</option>
-                </select>
-              </label>
-              <label className="flex flex-wrap items-center gap-2">
-                When it's finished
-                <select
-                  className="rounded-md border bg-background px-2 py-1.5"
-                  value={more.after}
-                  onChange={(e) => patch({ more: { ...more, after: e.target.value as typeof more.after } })}
-                >
-                  <option value="none">Do nothing</option>
-                  <option value="sleep">Put the PC to sleep</option>
-                  <option value="shutdown">Shut the PC down</option>
-                </select>
-              </label>
-            </div>
-          </details>
-
-          <label className="flex items-start gap-2.5 text-sm">
-            <Checkbox className="mt-0.5" checked={protect} onCheckedChange={(v) => patch({ protect: v === true })} />
-            <span>
-              Leave special phone photos and HDR videos alone{" "}
-              <span className="text-muted-foreground">(keeps Ultra HDR, Motion Photos and Dolby Vision intact)</span>
-            </span>
-          </label>
+          <FineTune photos={totals.photos > 0} video={totals.video} onBrowse={() => setBrowse(true)} />
         </div>
 
-        <aside className="order-first lg:order-last lg:sticky lg:top-6 lg:self-start">
-          <div className="space-y-5 rounded-2xl border bg-card p-5">
+        <aside className="lg:sticky lg:top-6 lg:self-start">
+          <div className="space-y-4 rounded-2xl border bg-card p-5">
             <div>
               <p className="text-sm text-muted-foreground">You'd save roughly</p>
               {est === "error" ? (
                 <p className="mt-1 text-muted-foreground">Couldn't estimate, but you can still go ahead.</p>
               ) : (
-                <p className="display text-5xl font-extrabold tracking-tight text-[var(--success)] tabular-nums">
-                  {est ? fmt(saving) : "..."}
-                </p>
+                <p className="display text-5xl font-extrabold tracking-tight text-data tabular-nums">{est ? fmt(saving) : "..."}</p>
               )}
               {est && est !== "error" && (
                 <p className="text-sm text-muted-foreground">
@@ -299,14 +204,18 @@ export function Options() {
                 </p>
               )}
             </div>
-            {est !== "error" && <SqueezeBar before={est ? est.before : sum(list)} after={est ? est.after : null} />}
-            <div className="space-y-2">
-              <Button size="lg" className="w-full" disabled={busy} onClick={() => void start()}>
-                Start squeezing
-              </Button>
-              {msg && <p className="text-sm text-destructive">{msg}</p>}
+            {est !== "error" && <SqueezeBar before={est ? est.before : totals.bytes} after={est ? est.after : null} />}
+            <div className="flex justify-between gap-3 border-t pt-3 text-sm">
+              <span className="text-muted-foreground">Time needed</span>
+              <span className="text-right font-semibold">
+                {est === null ? "Testing..." : est === "error" || est.seconds === null ? "Can't tell yet" : howLong(est.seconds)}
+              </span>
             </div>
-            <p className="text-xs text-muted-foreground">A guess from a few samples. Your originals are not touched.</p>
+            <Button size="lg" className="w-full" disabled={busy} onClick={() => void start()}>
+              Start squeezing
+            </Button>
+            {msg && <p className="text-sm text-destructive">{msg}</p>}
+            <p className="text-xs text-muted-foreground">Savings and time are guesses from a few test samples.</p>
           </div>
         </aside>
       </div>

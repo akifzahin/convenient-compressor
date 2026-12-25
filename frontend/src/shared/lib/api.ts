@@ -55,6 +55,7 @@ export interface FFStatus {
 }
 
 export interface EstPart {
+  seconds?: number | null
   n: number
   bytes: number
   after: number

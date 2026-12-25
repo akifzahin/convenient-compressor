@@ -57,17 +57,20 @@ def quick_est(params):
                 q["done"] += 1
                 return x, r
 
+            t0 = time.perf_counter()
             with ThreadPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 2))) as ex:
                 got = [g for g in ex.map(one, picks) if g[1]]
+            per_photo = (time.perf_counter() - t0) / len(got) if got else None
             so = sum(x["size"] for x, _ in got)
             sa = sum(r[0] for _, r in got)
             ratio = min(1.0, sa / so) if so else 1.0
             tot = sum(x["size"] for x in imgs)
-            res["images"] = {"n": len(imgs), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "sampled": len(got)}
+            res["images"] = {"n": len(imgs), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "sampled": len(got),
+                             "seconds": int(per_photo * len(imgs)) if per_photo is not None else None}
         if vids:
             q["text"] = "Trying a short piece of a video"
             tot = sum(x["size"] for x in vids)
-            ratio, how = None, "guess"
+            ratio, how, seconds = None, "guess", None
             mid = vids[len(vids) // 2]
             info = probe_video(mid["path"])
             dur = info.get("d") or 0
@@ -76,12 +79,16 @@ def quick_est(params):
                 d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
                 try:
                     out = os.path.join(d, "q.mp4")
+                    t0 = time.perf_counter()
                     rc, errs, _n = encode_ff(ff, {}, mid["path"], out, vkey, "cpu" if vmode == "slow" else vmode, info, cancel, secs=secs, codec=vcodec)
                     if rc != 0 and vmode == "gpu":  # no usable graphics card: judge by the CPU instead
+                        t0 = time.perf_counter()
                         rc, errs, _n = encode_ff(ff, {}, mid["path"], out, vkey, "cpu", info, cancel, secs=secs, codec=vcodec)
                     if rc == 0 and os.path.isfile(out):
                         part = mid["size"] * secs / float(dur)
                         ratio, how = min(1.0, os.path.getsize(out) / part), "test"
+                        # time taken for this piece, scaled up to all the video data: a rough guide only
+                        seconds = int((time.perf_counter() - t0) * tot / part) if part else None
                 finally:
                     shutil.rmtree(d, ignore_errors=True)
             if ratio is None:
@@ -89,7 +96,7 @@ def quick_est(params):
                 tgt = VIDEO_GUESS_MBPS.get(vkey, 4.0)
                 ratio = min(1.0, tgt / mbps) if mbps else 0.3
             q["done"] += 1
-            res["videos"] = {"n": len(vids), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "how": how}
+            res["videos"] = {"n": len(vids), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "how": how, "seconds": seconds}
         q["result"] = res
         q["state"] = "done"
     except Cancelled:

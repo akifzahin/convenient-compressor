@@ -94,7 +94,7 @@ export const useApp = create<AppState>()((set) => ({
   scan: null,
   scanNote: "",
   preset: "balanced",
-  vsize: "gameplay",
+  vsize: "balanced",
   vspeed: "cpu",
   imgfmt: "webp",
   vcodec: "hevc",
