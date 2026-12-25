@@ -28,7 +28,6 @@ function buildGroups(items: Item[]): Group[] {
 
 function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], title: string) => void }) {
   const [limit, setLimit] = useState(50)
-  const max = group.items[0].size || 1
   const shown = group.items.slice(0, limit)
   const { Icon } = group
 
@@ -59,9 +58,6 @@ function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], titl
           <li key={f.id} className="flex items-center gap-3 border-t py-2.5" title={f.path}>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{f.name}</div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-muted">
-                <div className="h-full rounded-full bg-data" style={{ width: `${Math.max(3, (f.size / max) * 100)}%` }} />
-              </div>
             </div>
             <span className="w-20 text-right text-sm tabular-nums text-muted-foreground">{fmt(f.size)}</span>
             <FileActions file={f} onPick={onPick} />

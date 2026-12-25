@@ -147,9 +147,6 @@ body {
 }
 
 /* Green for everything that shows amounts of data (bars and charts). Purple stays for buttons. */
-@theme inline {
-  --color-data: var(--data);
-}
 :root {
   --data: #16a34a;
 }
