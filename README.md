@@ -24,6 +24,16 @@ Built for PS4/PS5 captures and phone media. Everything runs on your own computer
 Game captures and phone videos fill up cloud storage quickly. This app makes smaller copies you can upload to
 Google Photos or anywhere else, and shows you the savings before you commit. Nothing is uploaded by the app.
 
+## Screenshots
+
+| Start | Report |
+|---|---|
+| ![Start page](docs/screenshots/welcome.png) | ![Report page](docs/screenshots/report.png) |
+| **Options** | **Done** |
+| ![Options page](docs/screenshots/options.png) | ![Done page](docs/screenshots/done.png) |
+
+<sub>Taken automatically with made-up sample files.</sub>
+
 ## Features
 
 | | |
@@ -101,7 +111,6 @@ cd frontend && npm run build          # type check and build
 
 - [ ] Single `.exe`, no Python or Node.js needed
 - [ ] Phone mode over USB
-- [ ] Screenshots in this README
 
 ## License
 
