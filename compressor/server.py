@@ -20,7 +20,7 @@ from .core import APP_DIR, BASE_DIR, DATA_DIR, DEFAULT_PROFILES, ENC_METHOD, EXT
 from .debug import debug_info
 from .delete import delete_originals
 from .desktop import open_ui, run_picker
-from .dups import DUP, dup_delete, dup_open, dup_run
+from .dups import DUP, dup_delete, dup_open, dup_run, open_path
 from .estimate import QE, RS, est_run, quick_est, rs_run, rs_status
 from .ffmpeg import FFINST, FF_PRESETS, NOWIN, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
 from .images import find_handbrake, install_handbrake, run_ladder, run_ladder_jpeg, scan, to_working
@@ -562,6 +562,12 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"results": dup_delete(body.get("remove") or [], bool(body.get("permanent")))})
             if path == "/api/dopen":
                 err = dup_open(body.get("group"), body.get("idx"))
+                return self._json({"error": err} if err else {"ok": True})
+            if path == "/api/openfile":
+                it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
+                if not it or not os.path.exists(it["path"]):
+                    return self._json({"error": "that file is no longer there"})
+                err = open_path(it["path"])
                 return self._json({"error": err} if err else {"ok": True})
             if path == "/api/openreports":
                 os.makedirs(REPORT_DIR, exist_ok=True)

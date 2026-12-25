@@ -191,3 +191,17 @@ def dup_open(gid, idx):
     except Exception as e:  # noqa
         return str(e)[:160]
     return ""
+
+
+def open_path(path):
+    """Open one file in the default app. Gives back an error message, or an empty string."""
+    try:
+        if os.name == "nt":
+            os.startfile(path)  # noqa
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except Exception as e:  # noqa
+        return str(e)[:160]
+    return ""

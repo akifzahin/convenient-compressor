@@ -42,7 +42,7 @@ interface Estimate {
 }
 
 export function Options() {
-  const { items, ff, preset, vsize, vspeed, imgfmt, vcodec, more, folders, files, recursive, outMode, outDir, protect, patch } = useApp()
+  const { items, ff, preset, vsize, vspeed, imgfmt, vcodec, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [msg, setMsg] = useState("")
@@ -160,6 +160,14 @@ export function Options() {
           .filter(Boolean)
           .join("  ·  ")}
       </p>
+      {scope && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Only compressing: {scope}.{" "}
+          <button className="font-semibold text-primary underline" onClick={() => patch({ items: allItems, scope: "" })}>
+            Use all {Object.keys(allItems).length} files instead
+          </button>
+        </p>
+      )}
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_340px]">
         <div className="space-y-9">

@@ -1,25 +1,16 @@
 import { useMemo } from "react"
-import { Button } from "@/shared/ui/button"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { toRow, type Row } from "@/features/report/rows"
 import { TypeSplit } from "@/features/report/type-split"
 import { SpaceMap } from "@/features/report/space-map"
 import { BigFiles } from "@/features/report/big-files"
 import { TimelineGrid } from "@/features/report/timeline-grid"
+import { SizeCards } from "@/features/report/size-cards"
 import { Duplicates } from "@/features/report/duplicates"
 import { Hero } from "@/shared/components/hero"
 import type { Item } from "@/shared/lib/api"
-import { baseName, dirName, fmt } from "@/shared/lib/format"
+import { baseName, dirName } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
-
-const MB = 1024 * 1024
-
-interface Group {
-  key: string
-  title: string
-  hint: string
-  items: Item[]
-}
 
 const sum = (a: Item[]) => a.reduce((s, i) => s + i.size, 0)
 
@@ -40,37 +31,20 @@ function buildRows(list: Item[]) {
   const rest = dirs.slice(6).flatMap(([, v]) => v)
   if (rest.length) folder.push(toRow(`${dirs.length - 6} other folders`, sum(rest), rest.length))
 
-  const byYear = new Map<string, Item[]>()
-  for (const i of list) {
-    if (!i.mtime) continue
-    const y = String(new Date(i.mtime * 1000).getFullYear())
-    byYear.set(y, [...(byYear.get(y) ?? []), i])
-  }
-  const year: Row[] = [...byYear.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-8).map(([y, v]) => toRow(y, sum(v), v.length))
-  return { type, folder, year }
-}
-
-function buildGroups(list: Item[]): Group[] {
-  const yearAgo = Date.now() / 1000 - 365 * 86400
-  const defs: Group[] = [
-    { key: "bigvid", title: "Videos over 500 MB", hint: "Usually the biggest win", items: list.filter((i) => i.kind === "video" && i.size > 500 * MB) },
-    { key: "bigpic", title: "Photos over 5 MB", hint: "Large screenshots and camera photos", items: list.filter((i) => i.kind === "image" && i.size > 5 * MB) },
-    { key: "old", title: "Older than a year", hint: "Safe to shrink, rarely opened", items: list.filter((i) => !!i.mtime && i.mtime < yearAgo) },
-  ]
-  return defs.filter((g) => g.items.length > 0 && g.items.length < list.length)
+  return { type, folder }
 }
 
 export function Report() {
-  const { allItems, items, scope, folders, recursive, patch } = useApp()
+  const { allItems, items, folders, recursive, patch } = useApp()
   const all = useMemo(() => Object.values(allItems), [allItems])
   const rows = useMemo(() => buildRows(all), [all])
-  const groups = useMemo(() => buildGroups(all), [all])
   const total = sum(all)
 
-  const only = (g: Group) => {
+  // Goes to Options with only the chosen files.
+  const pick = (list: Item[], title: string) => {
     const subset: Record<number, Item> = {}
-    for (const i of g.items) subset[i.id] = i
-    patch({ items: subset, scope: g.title })
+    for (const i of list) subset[i.id] = i
+    patch({ items: subset, scope: title, step: "options" })
   }
 
   // Files that were moved to the Recycle Bin must not stay in the list that gets compressed.
@@ -80,8 +54,6 @@ export function Report() {
       Object.fromEntries(Object.entries(rec).filter(([, v]) => !gone.has(v.path))) as unknown as Record<number, Item>
     patch({ allItems: keep(allItems), items: keep(items) })
   }
-
-  const count = Object.keys(items).length
 
   return (
     <div>
@@ -102,44 +74,16 @@ export function Report() {
         </div>
       </div>
 
-      {groups.length > 0 && (
-        <section className="mt-10 space-y-3">
-          <h2 className="display text-xl font-bold">Start with the big ones?</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {groups.map((g) => (
-              <div key={g.key} className="flex flex-col justify-between rounded-xl border bg-card p-4">
-                <div>
-                  <div className="font-semibold">{g.title}</div>
-                  <div className="text-sm text-muted-foreground">
-                    {g.items.length} file{g.items.length === 1 ? "" : "s"}, {fmt(sum(g.items))}
-                  </div>
-                  <div className="mt-1 text-sm text-muted-foreground">{g.hint}</div>
-                </div>
-                <Button variant={scope === g.title ? "default" : "secondary"} size="sm" className="mt-4" onClick={() => only(g)}>
-                  {scope === g.title ? "Selected" : "Only these"}
-                </Button>
-              </div>
-            ))}
-          </div>
-          {scope && (
-            <p className="text-sm text-muted-foreground">
-              Compressing only: {scope} ({count} files).{" "}
-              <button className="font-semibold text-primary underline" onClick={() => patch({ items: allItems, scope: "" })}>
-                Use all {all.length} files instead
-              </button>
-            </p>
-          )}
-        </section>
-      )}
+      <div className="mt-10">
+        <SizeCards items={all} onPick={pick} />
+      </div>
 
       <div className="mt-10">
         <Duplicates folders={folders} recursive={recursive} onRemoved={dropPaths} />
       </div>
 
       <div className="mt-10 flex flex-wrap items-center justify-end gap-3">
-        <div className="flex gap-2">
-          <ContinueButton onClick={() => patch({ step: "options" })} />
-        </div>
+        <ContinueButton onClick={() => patch({ items: allItems, scope: "", step: "options" })} />
       </div>
     </div>
   )

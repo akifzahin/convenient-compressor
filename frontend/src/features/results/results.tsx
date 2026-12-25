@@ -10,7 +10,7 @@ import { useApp } from "@/shared/lib/store"
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
 
 export function Results() {
-  const { results, outDirUsed, reset } = useApp()
+  const { results, outDirUsed, allItems, reset, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
   const [delDone, setDelDone] = useState(false)
@@ -23,6 +23,13 @@ export function Results() {
   const others = list.filter((r) => !isDone(r.status))
   const cancelled = list.some((r) => r.status === "cancelled")
   const deletable = list.filter((r) => isDone(r.status) && r.new_path)
+  const finished = new Set(list.filter((x) => isDone(x.status)).map((x) => x.id))
+  const remaining = Object.values(allItems).filter((i) => !finished.has(i.id)).length
+
+  const backToReport = () => {
+    const rest = Object.fromEntries(Object.entries(allItems).filter(([id]) => !finished.has(Number(id)))) as typeof allItems
+    patch({ allItems: rest, items: rest, scope: "", results: {}, since: 0, total: 0, outDirUsed: "", step: "report" })
+  }
 
   const first = list.find((r) => r.new_path)
   const folder = outDirUsed || (first?.new_path ? dirName(first.new_path) : "")
@@ -113,9 +120,14 @@ export function Results() {
             </div>
           </details>
 
-          <div className="flex justify-end">
-            <Button size="lg" onClick={reset}>
-              Compress more
+          <div className="flex flex-wrap justify-end gap-2">
+            {remaining > 0 && (
+              <Button size="lg" onClick={backToReport}>
+                Back to the report ({remaining} left)
+              </Button>
+            )}
+            <Button size="lg" variant={remaining > 0 ? "outline" : "default"} onClick={reset}>
+              {remaining > 0 ? "Start over" : "Compress more"}
             </Button>
           </div>
         </CardContent>
