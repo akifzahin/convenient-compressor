@@ -10,7 +10,7 @@ import { useApp } from "@/shared/lib/store"
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
 
 export function Results() {
-  const { results, outDirUsed, allItems, reset, patch } = useApp()
+  const { results, outDirUsed, allItems, recycled, reset, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
   const [delDone, setDelDone] = useState(false)
@@ -133,7 +133,21 @@ export function Results() {
         </CardContent>
       </Card>
 
-      {deletable.length > 0 && (
+      {recycled && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>Originals moved to the Recycle Bin</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-muted-foreground">
+            <p>
+              {recycled.ok} moved. The space is freed when you empty the Recycle Bin.
+              {recycled.failed > 0 && ` ${recycled.failed} kept because the safety check failed: ${recycled.msg}`}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {!recycled && deletable.length > 0 && (
         <Card className="mt-4">
           <CardHeader>
             <CardTitle>Free up the space</CardTitle>

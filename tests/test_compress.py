@@ -62,3 +62,23 @@ def test_video_rescan_ignores_output(api, wait_idle, video_dir):
 def test_probe_reads_mp4_header(video_dir):
     info = S.probe_video(os.path.join(video_dir, "v.mp4"))
     assert (info["w"], info["h"], info["c"]) == (1280, 720, "H.264")
+
+
+def test_video_spec_and_photo_size_name_and_resize(api, wait_idle, video_dir):
+    ids = _ids(api, "video", video_dir)
+    s = start_and_wait(api, wait_idle, ids, {"vcodec": "h264", "vmode": "cpu"},
+                       video={"h": 480, "fps": 30, "crf": 28, "audio": "small"})
+    r = s["results"][0]
+    assert r["status"] == "ok", r
+    assert r["new_path"].endswith("_480p_h264.mp4")
+
+
+def test_originals_are_removed_only_when_asked(api, wait_idle, photos):
+    import os
+
+    ids = _ids(api, "image", photos)
+    s = start_and_wait(api, wait_idle, ids, {"imgfmt": "jpeg", "recycle": True, "maxside": 1920})
+    done = [r for r in s["results"] if r["status"] == "ok"]
+    assert done and s["recycled"]["ok"] == len(done), s["recycled"]
+    assert all(not os.path.exists(r["path"]) and os.path.exists(r["new_path"]) for r in done)
+    assert all(os.path.exists(r["path"]) for r in s["results"] if r["status"] != "ok")

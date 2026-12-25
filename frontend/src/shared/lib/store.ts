@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { FFInfo, Item, ResultItem } from "@/shared/lib/api"
+import type { FFInfo, Item, Recycled, ResultItem } from "@/shared/lib/api"
 
 export type Step =
   | "welcome"
@@ -10,10 +10,13 @@ export type Step =
   | "progress"
   | "results"
 export type Preset = "balanced" | "max" | "high" | "archive"
-export type VSize = "gameplay" | "balanced" | "high" | "keep4k"
+export type VRes = 0 | 480 | 720 | 1080 | 1440 | 2160 // 0 keeps the original
+export type VFps = 0 | 30 | 60
+export type VAudio = "keep" | "small" | "remove"
+export type MaxSide = 0 | 1920 | 2560 | 4096
 export type VSpeed = "gpu" | "cpu" | "slow"
 export type ImgFmt = "webp" | "jpeg"
-export type VCodec = "hevc" | "h264"
+export type VCodec = "hevc" | "h264" | "av1"
 
 // The detailed engine options. The simple flow uses these defaults; "More options" changes a few of them.
 export const DEFAULT_OPTS = {
@@ -62,7 +65,12 @@ interface AppState {
   scan: ScanProgress | null
   scanNote: string
   preset: Preset
-  vsize: VSize
+  vres: VRes
+  vfps: VFps
+  vq: number // encoder quality number: lower is better and bigger
+  vaudio: VAudio
+  maxside: MaxSide
+  recycle: boolean
   vspeed: VSpeed
   imgfmt: ImgFmt
   vcodec: VCodec
@@ -71,6 +79,7 @@ interface AppState {
   outDir: string
   protect: boolean
   results: Record<number, ResultItem>
+  recycled: Recycled | null
   since: number
   total: number
   startedAt: number
@@ -94,7 +103,12 @@ export const useApp = create<AppState>()((set) => ({
   scan: null,
   scanNote: "",
   preset: "balanced",
-  vsize: "balanced",
+  vres: 1080,
+  vfps: 0,
+  vq: 26,
+  vaudio: "keep",
+  maxside: 0,
+  recycle: false,
   vspeed: "cpu",
   imgfmt: "webp",
   vcodec: "hevc",
@@ -103,6 +117,7 @@ export const useApp = create<AppState>()((set) => ({
   outDir: "",
   protect: true,
   results: {},
+  recycled: null,
   since: 0,
   total: 0,
   startedAt: 0,
@@ -127,8 +142,8 @@ export const useApp = create<AppState>()((set) => ({
 const SAVE_KEY = "cc-state-v1"
 const SAVED = [
   "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanNote", "items", "allItems", "scope",
-  "preset", "vsize", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "results",
-  "since", "total", "startedAt", "outDirUsed",
+  "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "results",
+  "since", "total", "recycled", "startedAt", "outDirUsed",
 ] as const
 
 try {

@@ -28,6 +28,10 @@ def win_recycle(path):
             ],
         },
     )
+    full = os.path.abspath(path)
+    # Network and removable drives have no Recycle Bin: Windows would delete for good without saying so.
+    if full.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(os.path.splitdrive(full)[0] + "\\") in (2, 4):
+        raise OSError("this drive has no Recycle Bin - original kept")
     op = S()
     op.hwnd = None
     op.wFunc = 3  # FO_DELETE
@@ -70,7 +74,7 @@ def verify_pair(it):
             osz = o.size
         with Image.open(p) as sr:
             ssz = sr.size
-        if osz != ssz:
+        if osz != tuple(it.get("dims") or ssz):
             raise RuntimeError("compressed copy has different dimensions - original kept")
     else:
         out = probe_video(n)

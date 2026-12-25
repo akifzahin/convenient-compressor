@@ -277,6 +277,21 @@ def run_ladder(im, cfg, tmp, exif, icc, method=None, cancel=None, T=None, skip=T
     return used, score, chk
 
 
+MAX_SIDES = (0, 1920, 2560, 4096)  # 0 = keep the original photo size
+
+
+def limit_size(im, maxside):
+    """Shrink so the longest side is at most maxside pixels. Never enlarges."""
+    if not maxside or max(im.size) <= maxside:
+        return im
+    k = maxside / float(max(im.size))
+    return im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
+
+
+def image_label(preset):
+    return preset + ("-jpg" if OPT.get("imgfmt") == "jpeg" else "") + ("-%d" % OPT["maxside"] if OPT.get("maxside") else "")
+
+
 def img_protect(info):
     """Phone photos that WebP cannot hold without losing something. Returns a reason, or ''."""
     x = info.get("xmp") or b""
@@ -378,7 +393,7 @@ def process(item, preset):
             return
         jpeg = OPT.get("imgfmt") == "jpeg"
         sfx, oext = ("_small", ".jpg") if jpeg else ("", ".webp")
-        prev = already_done(item, sfx, oext, preset + ("-jpg" if jpeg else ""), JOB["outdir"])
+        prev = already_done(item, sfx, oext, image_label(preset), JOB["outdir"])
         if prev:
             item.update(prev)
             with LOCK:
@@ -405,6 +420,10 @@ def process(item, preset):
             im = to_working(im0)
             if im.mode == "RGBA" and im.getchannel("A").getextrema() == (255, 255):
                 im = im.convert("RGB")
+            full = im.size
+            im = limit_size(im, OPT["maxside"])
+            if im.size != full:
+                item["dims"] = im.size  # the safety check before removing an original expects this size
             if max(im.size) > 16383:
                 item.update(status="skipped", msg="too large for WebP (over 16383 px)")
                 return
@@ -454,7 +473,7 @@ def process(item, preset):
             except OSError:
                 pass
         if item.get("status") in ("ok", "warn", "kept", "done"):
-            db_put(item, item.get("q") if item["status"] == "done" else preset + ("-jpg" if OPT.get("imgfmt") == "jpeg" else ""))
+            db_put(item, item.get("q") if item["status"] == "done" else image_label(preset))
         with LOCK:
             if reserved and not item.get("new_path"):
                 RESERVED.discard(reserved)
@@ -693,7 +712,7 @@ def process_video(item):
         def attempt(use_gpu):
             if ff:
                 mode = "gpu" if use_gpu else ("slow" if OPT.get("vmode") == "slow" else "cpu")
-                return encode_ff(ff, item, path, tmp, JOB["vkey"], mode, info, cancel)
+                return encode_ff(ff, item, path, tmp, JOB.get("vspec") or JOB["vkey"], mode, info, cancel)
             use_name, extra = gpu_plan(hb, JOB["vkey"], pname) if use_gpu else (pname, [])
             rc_, errs_ = _run_hb([hb, "-i", path, "-o", tmp, "--preset", use_name] + extra, item, cancel)
             return rc_, errs_, ""

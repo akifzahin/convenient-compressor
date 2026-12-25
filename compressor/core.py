@@ -104,11 +104,11 @@ VIDEO_PRESETS = {
     "high": ("HQ 1080p30 Surround", "_1080p_hq", "HQ 1080p30"),
     "keep4k": ("Fast 2160p60 4K HEVC", "_4k_hevc", "4K HEVC"),
 }
-OUT_SUFFIX_RE = re.compile(r"_(480p|1080p|1080p_hq|4k_hevc|hb)(_gpu|_slow)?(_h264)?(_\d+)?$")
+OUT_SUFFIX_RE = re.compile(r"_(480p|720p|1080p|1440p|2160p|full|4k_hevc|hb)(_hq)?(_gpu|_slow)?(_h264|_av1)?(_\d+)?$")
 ENC_METHOD = [5]  # WebP encoder effort for real runs (0 fastest .. 6 smallest)
 GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}  # NVENC quality fallback values
 # choices from the Options box (set by /api/start for each run)
-OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc"}
+OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc", "maxside": 0, "recycle": False}
 BASE_DIR0 = DATA_DIR
 PROFILES_PATH = os.path.join(BASE_DIR0, "profiles.json")
 _EMPTY_SRC = {"folders": [], "files": [], "rec": True, "label": ""}

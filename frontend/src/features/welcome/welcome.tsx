@@ -4,7 +4,7 @@ import { Button } from "@/shared/ui/button"
 import { api, type RunInfo, type SavedSettings } from "@/shared/lib/api"
 import { ScanPanel } from "@/shared/components/scan-panel"
 import { scanAndRoute } from "@/features/select/scan"
-import { useApp, type ImgFmt, type Preset, type VCodec, type VSize, type VSpeed } from "@/shared/lib/store"
+import { useApp, type ImgFmt, type Preset, type VCodec, type VSpeed, type MaxSide, type VAudio, type VFps, type VRes } from "@/shared/lib/store"
 import { ExampleRun } from "./example-run"
 
 const POINTS = [
@@ -15,6 +15,14 @@ const POINTS = [
 ]
 
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])
+
+// The detailed video and photo choices saved by the last run.
+function videoChoices(saved: Record<string, unknown>) {
+  const out: Record<string, unknown> = {}
+  for (const k of ["vres", "vfps", "vq", "maxside"]) if (typeof saved[k] === "number") out[k] = saved[k]
+  if (typeof saved["vaudio"] === "string") out["vaudio"] = saved["vaudio"]
+  return out as Partial<{ vres: VRes; vfps: VFps; vq: number; vaudio: VAudio; maxside: MaxSide }>
+}
 
 export function Welcome() {
   const { patch } = useApp()
@@ -32,7 +40,7 @@ export function Welcome() {
       if (s) {
         patch({
           ...(s.preset ? { preset: s.preset as Preset } : {}),
-          ...(s.vsize ? { vsize: s.vsize as VSize } : {}),
+          ...videoChoices(s as Record<string, unknown>),
           ...(s.imgfmt ? { imgfmt: s.imgfmt as ImgFmt } : {}),
           ...(s.vcodec ? { vcodec: s.vcodec as VCodec } : {}),
           ...(s.outMode === "same" || s.outMode === "other" ? { outMode: s.outMode } : {}),
@@ -55,7 +63,7 @@ export function Welcome() {
       files: strs(st["files"]),
       recursive: st["recursive"] !== false,
       ...(typeof st["preset"] === "string" ? { preset: st["preset"] as Preset } : {}),
-      ...(typeof st["vsize"] === "string" ? { vsize: st["vsize"] as VSize } : {}),
+      ...videoChoices(st),
       ...(typeof st["vspeed"] === "string" ? { vspeed: st["vspeed"] as VSpeed } : {}),
       ...(typeof st["imgfmt"] === "string" ? { imgfmt: st["imgfmt"] as ImgFmt } : {}),
       ...(typeof st["vcodec"] === "string" ? { vcodec: st["vcodec"] as VCodec } : {}),

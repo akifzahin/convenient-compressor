@@ -7,6 +7,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from .core import ITEMS, JOB, LOG, OPT, REPORT_DIR, VERSION
+from .delete import delete_originals
 from .images import process, process_video
 from .state import db_commit, db_run_end
 
@@ -177,6 +178,17 @@ def after_run(cancelled):
         LOG.warning("after-run action failed: %s", e)
 
 
+def recycle_originals(ids, meta):
+    """The "remove originals when finished" switch: only copies made or found this run, only after the same
+    safety checks as the button, and only ever to the Recycle Bin. Copies with a quality warning are left."""
+    good = [i for i in ids if ITEMS[i]["status"] in ("ok", "done") and ITEMS[i].get("new_path")]
+    res = delete_originals(good, False)
+    bad = [r for r in res if not r["ok"]]
+    JOB["recycled"] = {"ok": len(res) - len(bad), "failed": len(bad), "msg": bad[0]["msg"] if bad else ""}
+    write_report(meta)
+    LOG.info("originals moved to the Recycle Bin: %s", JOB["recycled"])
+
+
 def run_job(ids, preset, meta):
     keep_awake(True)
     try:
@@ -199,6 +211,11 @@ def run_job(ids, preset, meta):
         for r in meta["rows"]:
             cnt[r["status"]] = cnt.get(r["status"], 0) + 1
         LOG.info("run %s %s: %s", meta["id"], "cancelled" if cancelled else "finished", cnt)
+        try:
+            if OPT["recycle"] and not cancelled:
+                recycle_originals(ids, meta)
+        except Exception as e:  # noqa
+            LOG.warning("removing originals failed: %s", e, exc_info=True)
         keep_awake(False)
         JOB["running"] = False
         after_run(cancelled)

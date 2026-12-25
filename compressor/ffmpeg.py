@@ -20,6 +20,48 @@ FF_PRESETS = {
     "high": {"h": 1080, "fps": 30, "crf": 22},
     "keep4k": {"h": 2160, "fps": 60, "crf": 26},
 }
+HEIGHTS = (0, 480, 720, 1080, 1440, 2160)  # 0 = keep the original resolution
+AUDIO = ("keep", "small", "remove")
+CODECS = ("hevc", "h264", "av1")
+
+
+def video_spec(raw):
+    """Checked video settings from a request, or None when the request only names a preset."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        h, fps, crf = int(raw.get("h", 1080)), int(raw.get("fps", 0)), int(raw.get("crf", 26))
+    except (TypeError, ValueError):
+        return None
+    return {"h": h if h in HEIGHTS else 1080, "fps": fps if fps in (0, 30, 60) else 0, "crf": max(18, min(32, crf)),
+            "audio": raw.get("audio") if raw.get("audio") in AUDIO else "keep"}
+
+
+def spec_suffix(spec):
+    return ("_%dp" % spec["h"] if spec["h"] else "_full") + ("_hq" if spec["crf"] <= 23 else "")
+
+
+def spec_label(spec):
+    return "%s q%d%s%s" % ("%dp" % spec["h"] if spec["h"] else "original size", spec["crf"],
+                          " %dfps" % spec["fps"] if spec["fps"] else "",
+                          {"keep": "", "small": " small audio", "remove": " no audio"}[spec["audio"]])
+
+
+def ff_duration(ff, path):
+    """Length in seconds as FFmpeg reports it, for files whose header we can't read. 0 when unknown."""
+    try:
+        text = ff_run(ff, ["-i", path]).stderr.decode("utf-8", "replace")
+    except Exception:  # noqa
+        return 0
+    m = re.search(r"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", text)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
+
+
+def error_tail(errs):
+    """The last lines FFmpeg printed, short enough to show on screen."""
+    return " | ".join(line.strip() for line in errs if line.strip())[-300:]
+
+
 _AUDIO_TROUBLE = re.compile(r"(?i)(container|write header|tag|aac|opus|pcm|ac-?3|dts|flac|vorbis|mp3|audio)")
 
 FF_CUSTOM = [None]  # None = not loaded yet; '' = none chosen
@@ -122,8 +164,13 @@ def ff_gpu_ok(ff):
 
 
 def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=None, ss=None):
-    """The ffmpeg command line. mode: 'gpu' (NVIDIA), 'cpu' (x265 medium) or 'slow' (x265 slow)."""
-    p = FF_PRESETS.get(vkey) or FF_PRESETS["balanced"]
+    """The ffmpeg command line. vkey: a preset name or a video_spec() dict.
+    mode: 'gpu' (NVIDIA), 'cpu' (medium) or 'slow'."""
+    if isinstance(vkey, dict):
+        p, gpu_q = vkey, vkey["crf"] + 2
+    else:
+        p, gpu_q = FF_PRESETS.get(vkey) or FF_PRESETS["balanced"], GPU_Q.get(vkey, 28)
+    audio = p.get("audio", "keep")
     enc = ff_encoders(ff)
     cmd = [ff, "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
     if mode == "gpu":
@@ -133,29 +180,37 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
     cmd += ["-i", src]
     if secs:
         cmd += ["-t", str(int(secs))]
-    cmd += ["-map", "0:v:0", "-map", "0:a?", "-sn", "-dn", "-map_metadata", "0"]
+    cmd += ["-map", "0:v:0"] + ([] if audio == "remove" else ["-map", "0:a?"]) + ["-sn", "-dn", "-map_metadata", "0"]
     vf = []
-    if p["h"]:
-        vf.append("scale=-2:'min(%d,ih)'" % p["h"])
+    # never upscales; both sides must be even numbers for the encoders
+    vf.append("scale=-2:'trunc(min(%d,ih)/2)*2'" % p["h"] if p["h"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'")
     fps = info.get("f") or 0
-    if p["fps"] and fps > p["fps"] + 0.5:
+    if p["fps"] and (not fps or fps > p["fps"] + 0.5):
         vf.append("fps=%d" % p["fps"])
-    if vf:
-        cmd += ["-vf", ",".join(vf)]
+    cmd += ["-vf", ",".join(vf)]
     codec = codec or OPT.get("vcodec", "hevc")
-    if codec == "h264" and mode == "gpu" and "h264_nvenc" in enc:  # plays everywhere, files are bigger
-        cmd += ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(max(18, GPU_Q.get(vkey, 28) - 2)), "-b:v", "0"]
+    speed = "slow" if mode == "slow" else "medium"
+    nv = ["-preset", "p5", "-tune", "hq", "-rc", "vbr"]
+    if codec == "av1" and mode == "gpu" and "av1_nvenc" in enc:
+        cmd += ["-c:v", "av1_nvenc"] + nv + ["-cq", str(gpu_q + 6), "-b:v", "0"]
+    elif codec == "av1" and "libsvtav1" in enc:
+        cmd += ["-c:v", "libsvtav1", "-preset", "5" if mode == "slow" else "8", "-crf", str(p["crf"] + 6)]
+    elif codec == "h264" and mode == "gpu" and "h264_nvenc" in enc:  # plays everywhere, files are bigger
+        cmd += ["-c:v", "h264_nvenc"] + nv + ["-cq", str(max(18, gpu_q - 2)), "-b:v", "0"]
     elif codec == "h264" and "libx264" in enc:
-        cmd += ["-c:v", "libx264", "-preset", "slow" if mode == "slow" else "medium", "-crf", str(max(18, p["crf"] - 3))]
+        cmd += ["-c:v", "libx264", "-preset", speed, "-crf", str(max(18, p["crf"] - 3))]
     elif mode == "gpu" and "hevc_nvenc" in enc:
-        cmd += ["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(GPU_Q.get(vkey, 28)), "-b:v", "0", "-tag:v", "hvc1"]
+        cmd += ["-c:v", "hevc_nvenc"] + nv + ["-cq", str(gpu_q), "-b:v", "0", "-tag:v", "hvc1"]
     elif "libx265" in enc:
-        cmd += ["-c:v", "libx265", "-preset", "slow" if mode == "slow" else "medium", "-crf", str(p["crf"]),
-                "-x265-params", "log-level=error", "-tag:v", "hvc1"]
+        cmd += ["-c:v", "libx265", "-preset", speed, "-crf", str(p["crf"]), "-x265-params", "log-level=error", "-tag:v", "hvc1"]
     else:  # a build without x265: H.264 instead (bigger files)
-        cmd += ["-c:v", "libx264", "-preset", "slow" if mode == "slow" else "medium", "-crf", str(max(18, p["crf"] - 5))]
+        cmd += ["-c:v", "libx264", "-preset", speed, "-crf", str(max(18, p["crf"] - 5))]
     cmd += ["-pix_fmt", "yuv420p"]
-    cmd += ["-c:a", "copy"] if audio_copy else ["-c:a", "aac", "-b:a", "160k"]
+    if audio != "remove":
+        if audio == "small":
+            cmd += ["-c:a", "aac", "-b:a", "96k"]
+        else:
+            cmd += ["-c:a", "copy"] if audio_copy else ["-c:a", "aac", "-b:a", "160k"]
     cmd += ["-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out]
     return cmd
 

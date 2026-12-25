@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
+import { Trash2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { FolderBrowser } from "@/shared/components/folder-browser"
 import { FineTune } from "@/features/options/fine-tune"
-import { GOALS, goalOf } from "@/features/options/goals"
+import { GOALS, goalOf, presetFor } from "@/features/options/goals"
 import { PreviewSlider } from "@/features/options/preview-slider"
 import { api, sleep, type EstStatus, type FFInfo, type StartResp } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
@@ -15,6 +16,7 @@ interface Estimate {
   after: number
   seconds: number | null
   guess: boolean
+  problem?: string
 }
 
 // A rough, honest length of time.
@@ -26,16 +28,20 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vsize, vspeed, imgfmt, vcodec, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [msg, setMsg] = useState("")
   const [busy, setBusy] = useState(false)
 
+  const vpreset = presetFor(vres, vq)
+  const video = useMemo(() => ({ h: vres, fps: vfps, crf: vq, audio: vaudio }), [vres, vfps, vq, vaudio])
+  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect }
+
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
   const totals = useMemo(() => {
-    const t = { photos: 0, videos: 0, bytes: 0, video: list.find((i) => i.kind === "video") }
+    const t = { photos: 0, videos: 0, bytes: 0, }
     for (const i of list) {
       t.bytes += i.size
       if (i.kind === "image") t.photos++
@@ -60,7 +66,13 @@ export function Options() {
         await sleep(100)
       }
       if (!alive) return
-      await api("/api/qestart", { ids, preset, vpreset: vsize, vmode: vspeed, imgfmt, vcodec })
+      // the last test may still be stopping: ask again until the new one is accepted
+      for (;;) {
+        const r = await api<{ error?: string }>("/api/qestart", { ids, preset, vpreset, video, vmode: vspeed, imgfmt, vcodec, maxside })
+        if (!r.error) break
+        await sleep(300)
+        if (!alive) return
+      }
       for (;;) {
         await sleep(500)
         if (!alive) {
@@ -83,7 +95,7 @@ export function Options() {
             seconds = seconds === null || part.seconds == null ? null : seconds + part.seconds
           }
         }
-        setEst({ before, after, seconds, guess: s.result.videos?.how === "guess" })
+        setEst({ before, after, seconds, guess: s.result.videos?.how === "guess", problem: s.result.videos?.error })
         return
       }
     }, 400)
@@ -91,7 +103,7 @@ export function Options() {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [ids, preset, vsize, vspeed, imgfmt, vcodec])
+  }, [ids, preset, vpreset, video, vspeed, imgfmt, vcodec, maxside])
 
 
   const start = async (force = false) => {
@@ -99,6 +111,7 @@ export function Options() {
       setMsg("Choose a folder for the smaller copies first.")
       return
     }
+    if (recycle && !force && !window.confirm("When it's finished, originals that have a checked, good copy will be moved to the Recycle Bin. Go ahead?")) return
     setBusy(true)
     setMsg("")
     await api("/api/qecancel")
@@ -106,10 +119,11 @@ export function Options() {
     const r = await api<StartResp>("/api/start", {
       preset,
       outdir: dir,
-      vpreset: vsize,
+      vpreset,
+      video,
       ids,
-      settings: { react: true, folders, files, recursive, preset, vsize, vspeed, imgfmt, vcodec, outMode, outDir, protect },
-      opts: { ...DEFAULT_OPTS, ...more, protect, imgfmt, vcodec, vmode: vspeed, gpu: vspeed === "gpu" },
+      settings: { react: true, folders, files, recursive, ...choices },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
     })
     setBusy(false)
@@ -121,11 +135,11 @@ export function Options() {
       if (window.confirm(r.confirm + "\n\nGo ahead anyway?")) void start(true)
       return
     }
-    void api("/api/settings", { set: { outMode, outdir: outDir, preset, vsize, vspeed, imgfmt, vcodec, protect } })
-    patch({ step: "progress", results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
+    void api("/api/settings", { set: choices })
+    patch({ step: "progress", recycle: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
   }
 
-  const goal = goalOf({ preset, imgfmt, vsize, vcodec, vspeed }, !!ff?.gpu, totals.photos > 0, totals.videos > 0)
+  const goal = goalOf({ preset, imgfmt, maxside, vres, vfps, vq, vaudio, vcodec, vspeed }, !!ff?.gpu, totals.photos > 0, totals.videos > 0)
   const saving = est && est !== "error" ? Math.max(0, est.before - est.after) : 0
   const percent = est && est !== "error" && est.before ? Math.round((saving / est.before) * 100) : 0
 
@@ -135,7 +149,7 @@ export function Options() {
         <div>
           <h1 className="display text-3xl font-extrabold tracking-tight sm:text-4xl">How small should they get?</h1>
           <p className="mt-2 text-muted-foreground">
-            {list.length.toLocaleString()} file{list.length === 1 ? "" : "s"}, {fmt(totals.bytes)}. Your originals are not touched.
+            {list.length.toLocaleString()} file{list.length === 1 ? "" : "s"}, {fmt(totals.bytes)}. {recycle ? "Originals go to the Recycle Bin afterwards." : "Your originals are kept."}
           </p>
           {scope && (
             <p className="mt-1 text-sm text-muted-foreground">
@@ -186,7 +200,7 @@ export function Options() {
           )}
 
           <PreviewSlider list={list} />
-          <FineTune photos={totals.photos > 0} video={totals.video} onBrowse={() => setBrowse(true)} />
+          <FineTune photos={totals.photos > 0} videos={totals.videos > 0} onBrowse={() => setBrowse(true)} />
         </div>
 
         <aside className="lg:sticky lg:top-6 lg:self-start">
@@ -208,11 +222,30 @@ export function Options() {
             <div className="flex justify-between gap-3 border-t pt-3 text-sm">
               <span className="text-muted-foreground">Time needed</span>
               <span className="text-right font-semibold">
-                {est === null ? "Testing..." : est === "error" || est.seconds === null ? "Can't tell yet" : howLong(est.seconds)}
+                {est === null ? "Working it out..." : est === "error" || est.seconds === null ? "Can't tell" : howLong(est.seconds)}
               </span>
             </div>
+            {est && est !== "error" && est.problem && (
+              <p className="text-xs break-words text-destructive">The video test failed, so this is a rough guess. {est.problem}</p>
+            )}
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">When finished</span>
+              <select
+                className="rounded-md border bg-background px-2 py-1.5"
+                value={more.after}
+                onChange={(e) => patch({ more: { ...more, after: e.target.value as typeof more.after } })}
+              >
+                <option value="none">Do nothing</option>
+                <option value="sleep">Sleep the PC</option>
+                <option value="shutdown">Shut down</option>
+              </select>
+            </label>
+            <Button variant={recycle ? "default" : "outline"} aria-pressed={recycle} className="h-auto w-full py-2 whitespace-normal" onClick={() => patch({ recycle: !recycle })}>
+              <Trash2 />
+              {recycle ? "Will move originals to Recycle Bin" : "Move originals to Recycle Bin"}
+            </Button>
             <Button size="lg" className="w-full" disabled={busy} onClick={() => void start()}>
-              Start squeezing
+              Compress now
             </Button>
             {msg && <p className="text-sm text-destructive">{msg}</p>}
             <p className="text-xs text-muted-foreground">Savings and time are guesses from a few test samples.</p>

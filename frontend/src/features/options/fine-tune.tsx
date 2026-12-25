@@ -4,9 +4,7 @@ import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Input } from "@/shared/ui/input"
 import { ChoiceCards, type Opt } from "@/shared/components/choice-cards"
-import { SpeedCheck } from "@/features/options/speed-check"
-import type { Item } from "@/shared/lib/api"
-import { useApp, type ImgFmt, type Preset, type VCodec, type VSize, type VSpeed } from "@/shared/lib/store"
+import { useApp, type ImgFmt, type MaxSide, type Preset, type VAudio, type VCodec, type VFps, type VRes, type VSpeed } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
 
 const PRESETS: Opt<Preset>[] = [
@@ -14,13 +12,6 @@ const PRESETS: Opt<Preset>[] = [
   { value: "max", title: "Smallest", hint: "Tiny files, tiny quality drop" },
   { value: "high", title: "Best quality", hint: "Extra safe, bigger files" },
   { value: "archive", title: "Lossless", hint: "Pixel-perfect copy" },
-]
-
-const VSIZES: Opt<VSize>[] = [
-  { value: "gameplay", title: "Small (480p)", hint: "Gameplay clips, quick to upload" },
-  { value: "balanced", title: "Standard (1080p)", hint: "Good for most videos" },
-  { value: "high", title: "High quality (1080p)", hint: "Sharper, bigger" },
-  { value: "keep4k", title: "Keep 4K", hint: "Only shrinks the file" },
 ]
 
 const IMG_FORMATS: Opt<ImgFmt>[] = [
@@ -31,7 +22,59 @@ const IMG_FORMATS: Opt<ImgFmt>[] = [
 const VCODECS: Opt<VCodec>[] = [
   { value: "hevc", title: "H.265 (HEVC)", hint: "Smallest. Modern phones and PCs" },
   { value: "h264", title: "H.264", hint: "Opens everywhere, bigger files" },
+  { value: "av1", title: "AV1", hint: "Newest and very small. Older devices can't play it" },
 ]
+
+const RESOLUTIONS: [VRes, string][] = [
+  [0, "Original"],
+  [2160, "4K"],
+  [1440, "1440p"],
+  [1080, "1080p"],
+  [720, "720p"],
+  [480, "480p"],
+]
+const FRAME_RATES: [VFps, string][] = [
+  [0, "Original"],
+  [60, "Up to 60 fps"],
+  [30, "Up to 30 fps"],
+]
+const AUDIO: [VAudio, string][] = [
+  ["keep", "Keep as it is"],
+  ["small", "Make it smaller"],
+  ["remove", "Remove the sound"],
+]
+const PHOTO_SIZES: [MaxSide, string][] = [
+  [0, "Original size"],
+  [4096, "Longest side up to 4096 px"],
+  [2560, "Longest side up to 2560 px"],
+  [1920, "Longest side up to 1920 px"],
+]
+// The slider runs from smaller (left) to better (right); the encoder's number runs the other way.
+const WORST = 32
+const BEST = 18
+const qualityWord = (q: number) => (q <= 21 ? "Excellent" : q <= 23 ? "High" : q <= 27 ? "Good" : q <= 29 ? "Fair" : "Low")
+
+function Pick<T extends string | number>({ label, list, value, onChange }: { label: string; list: [T, string][]; value: T; onChange: (v: T) => void }) {
+  return (
+    <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span className="font-semibold">{label}</span>
+      <select
+        className="rounded-md border bg-background px-2 py-1.5"
+        value={value}
+        onChange={(e) => {
+          const hit = list.find(([v]) => String(v) === e.target.value)
+          if (hit) onChange(hit[0])
+        }}
+      >
+        {list.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
 
 function Row({ name, summary, open, onToggle, children }: { name: string; summary: string; open: boolean; onToggle: () => void; children: ReactNode }) {
   return (
@@ -47,11 +90,12 @@ function Row({ name, summary, open, onToggle, children }: { name: string; summar
 }
 
 // Every detail, one row each. A row shows what is chosen now and opens when clicked.
-export function FineTune({ photos, video, onBrowse }: { photos: boolean; video: Item | undefined; onBrowse: () => void }) {
-  const { ff, preset, vsize, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, patch } = useApp()
+export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos: boolean; onBrowse: () => void }) {
+  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, patch } = useApp()
   const [open, setOpen] = useState("")
   const toggle = (name: string) => () => setOpen(open === name ? "" : name)
   const title = <T extends string>(list: Opt<T>[], v: T) => list.find((o) => o.value === v)?.title ?? v
+  const text = <T,>(list: [T, string][], v: T) => list.find(([x]) => x === v)?.[1] ?? String(v)
 
   const speeds: Opt<VSpeed>[] = [
     {
@@ -63,29 +107,74 @@ export function FineTune({ photos, video, onBrowse }: { photos: boolean; video: 
     { value: "cpu", title: "Smaller files", hint: "Processor, medium speed" },
     { value: "slow", title: "Smallest files", hint: "Processor, slow, best for archiving" },
   ]
+  const codecs = VCODECS.map((c) => (c.value === "av1" ? { ...c, disabled: !ff?.av1 } : c))
+
+  const protectBox = (what: string) => (
+    <label className="flex items-start gap-2.5 text-sm">
+      <Checkbox className="mt-0.5" checked={protect} onCheckedChange={(v) => patch({ protect: v === true })} />
+      <span>{what}</span>
+    </label>
+  )
 
   return (
     <div className="overflow-hidden rounded-2xl border bg-card">
       {photos && (
-        <Row name="Photos" summary={`${title(PRESETS, preset)}, ${title(IMG_FORMATS, imgfmt)}`} open={open === "photos"} onToggle={toggle("photos")}>
+        <Row
+          name="Photos"
+          summary={`${title(PRESETS, preset)}, ${title(IMG_FORMATS, imgfmt)}, ${text(PHOTO_SIZES, maxside).toLowerCase()}`}
+          open={open === "photos"}
+          onToggle={toggle("photos")}
+        >
           <ChoiceCards options={PRESETS} value={preset} onChange={(v) => patch({ preset: v })} />
           <h3 className="pt-1 font-semibold">Save photos as</h3>
           <ChoiceCards options={IMG_FORMATS} value={imgfmt} onChange={(v) => patch({ imgfmt: v })} />
+          <Pick label="Photo size" list={PHOTO_SIZES} value={maxside} onChange={(v) => patch({ maxside: v })} />
+          <Pick
+            label="Date, camera and location"
+            list={[
+              ["keep", "Keep everything"],
+              ["gps", "Remove the location only"],
+              ["all", "Remove all details"],
+            ]}
+            value={more.meta}
+            onChange={(v) => patch({ more: { ...more, meta: v } })}
+          />
+          {protectBox("Skip Ultra HDR and Motion Photos, so their glow and motion are not lost")}
         </Row>
       )}
-      {video && (
+      {videos && (
         <Row
           name="Videos"
-          summary={`${title(VSIZES, vsize)}, ${title(VCODECS, vcodec)}, ${title(speeds, vspeed)}`}
+          summary={`${text(RESOLUTIONS, vres)}, ${qualityWord(vq).toLowerCase()} quality, ${title(VCODECS, vcodec)}, ${title(speeds, vspeed)}`}
           open={open === "videos"}
           onToggle={toggle("videos")}
         >
-          <ChoiceCards options={VSIZES} value={vsize} onChange={(v) => patch({ vsize: v })} />
+          <Pick label="Resolution" list={RESOLUTIONS} value={vres} onChange={(v) => patch({ vres: v })} />
+          <Pick label="Frame rate" list={FRAME_RATES} value={vfps} onChange={(v) => patch({ vfps: v })} />
+          <label className="block text-sm">
+            <span className="flex justify-between">
+              <span className="font-semibold">Quality</span>
+              <span className="text-muted-foreground">{qualityWord(vq)}</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={WORST - BEST}
+              value={WORST - vq}
+              onChange={(e) => patch({ vq: WORST - Number(e.target.value) })}
+              className="mt-1 block w-full accent-[var(--primary)]"
+            />
+            <span className="flex justify-between text-xs text-muted-foreground">
+              <span>Smaller file</span>
+              <span>Better picture</span>
+            </span>
+          </label>
+          <Pick label="Sound" list={AUDIO} value={vaudio} onChange={(v) => patch({ vaudio: v })} />
+          <h3 className="pt-1 font-semibold">Save videos as</h3>
+          <ChoiceCards options={codecs} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
           <h3 className="pt-1 font-semibold">Speed</h3>
           <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
-          <SpeedCheck file={video.path} name={video.name} disabled={!ff?.path} />
-          <h3 className="pt-1 font-semibold">Save videos as</h3>
-          <ChoiceCards options={VCODECS} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
+          {protectBox("Skip HDR videos, so their colours are not washed out")}
         </Row>
       )}
       <Row
@@ -110,61 +199,6 @@ export function FineTune({ photos, video, onBrowse }: { photos: boolean; video: 
             </Button>
           </div>
         )}
-      </Row>
-      <Row
-        name="Extras"
-        summary={protect ? "Special phone photos and HDR videos are left alone" : "Special phone photos and HDR videos are compressed too"}
-        open={open === "extras"}
-        onToggle={toggle("extras")}
-      >
-          <label className="flex items-start gap-2.5 text-sm">
-            <Checkbox className="mt-0.5" checked={protect} onCheckedChange={(v) => patch({ protect: v === true })} />
-            <span>
-              Leave special phone photos and HDR videos alone{" "}
-              <span className="text-muted-foreground">(keeps Ultra HDR, Motion Photos and Dolby Vision intact)</span>
-            </span>
-          </label>
-            <div className="space-y-4 text-sm">
-              <label className="flex items-center gap-2">
-                <Checkbox checked={more.skip_hevc} onCheckedChange={(v) => patch({ more: { ...more, skip_hevc: v === true } })} />
-                Skip videos that are already H.265 (they rarely shrink)
-              </label>
-              <label className="flex flex-wrap items-center gap-2">
-                Skip photos smaller than
-                <Input
-                  type="number"
-                  min={0}
-                  className="w-24"
-                  value={more.min_img_kb}
-                  onChange={(e) => patch({ more: { ...more, min_img_kb: Math.max(0, Number(e.target.value) || 0) } })}
-                />
-                KB
-              </label>
-              <label className="flex flex-wrap items-center gap-2">
-                Photo details (date, camera, location)
-                <select
-                  className="rounded-md border bg-background px-2 py-1.5"
-                  value={more.meta}
-                  onChange={(e) => patch({ more: { ...more, meta: e.target.value as typeof more.meta } })}
-                >
-                  <option value="keep">Keep everything</option>
-                  <option value="gps">Remove the location only</option>
-                  <option value="all">Remove all details</option>
-                </select>
-              </label>
-              <label className="flex flex-wrap items-center gap-2">
-                When it's finished
-                <select
-                  className="rounded-md border bg-background px-2 py-1.5"
-                  value={more.after}
-                  onChange={(e) => patch({ more: { ...more, after: e.target.value as typeof more.after } })}
-                >
-                  <option value="none">Do nothing</option>
-                  <option value="sleep">Put the PC to sleep</option>
-                  <option value="shutdown">Shut the PC down</option>
-                </select>
-              </label>
-            </div>
       </Row>
     </div>
   )

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
+import { presetFor } from "@/features/options/goals"
 import { api, type Item, type PreviewResp } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
 
 // Compress one sample with the current choices and let the person drag between before and after.
 export function PreviewSlider({ list }: { list: Item[] }) {
-  const { preset, vsize, vspeed, imgfmt, vcodec, ff } = useApp()
+  const { preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, ff } = useApp()
   const photos = useMemo(() => list.filter((i) => i.kind === "image").sort((a, b) => a.size - b.size), [list])
   const videos = useMemo(() => list.filter((i) => i.kind === "video").sort((a, b) => a.size - b.size), [list])
   const [kind, setKind] = useState<"image" | "video">(photos.length ? "image" : "video")
@@ -17,7 +18,7 @@ export function PreviewSlider({ list }: { list: Item[] }) {
   const [sample, setSample] = useState(0)
 
   // An old comparison would be misleading once the choices change.
-  useEffect(() => setRes(null), [preset, vsize, vspeed, imgfmt, vcodec])
+  useEffect(() => setRes(null), [preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec])
 
   const pool = kind === "image" ? photos : videos
   const pick = pool.length ? pool[Math.min(pool.length - 1, Math.floor(pool.length / 2) + sample) % pool.length] : null
@@ -27,7 +28,16 @@ export function PreviewSlider({ list }: { list: Item[] }) {
     if (!target) return
     setBusy(true)
     setRes(null)
-    const r = await api<PreviewResp>("/api/preview", { id: target.id, preset, vpreset: vsize, vmode: vspeed, imgfmt, vcodec })
+    const r = await api<PreviewResp>("/api/preview", {
+      id: target.id,
+      preset,
+      vpreset: presetFor(vres, vq),
+      video: { h: vres, fps: vfps, crf: vq, audio: vaudio },
+      vmode: vspeed,
+      imgfmt,
+      vcodec,
+      maxside,
+    })
     setBusy(false)
     setRes(r)
     setPos(50)
@@ -81,7 +91,7 @@ export function PreviewSlider({ list }: { list: Item[] }) {
       </div>
 
       {busy && <p className="text-sm text-muted-foreground">{kind === "video" ? "Encoding 3 seconds, this can take a little while..." : "Compressing..."}</p>}
-      {res?.error && <p className="text-sm text-destructive">{res.error}</p>}
+      {res?.error && <p className="text-sm break-words text-destructive">{res.error}</p>}
 
       {res && !res.error && res.before && res.after && (
         <div className="space-y-2">

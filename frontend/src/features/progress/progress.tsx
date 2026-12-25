@@ -33,7 +33,7 @@ export function ProgressScreen() {
         setPaused(s.paused)
         setNow(Date.now())
         if (!s.running) {
-          patch({ step: "results" })
+          patch({ step: "results", recycled: s.recycled ?? null })
           return
         }
         await sleep(700)

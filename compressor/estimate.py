@@ -10,8 +10,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from .core import BASE_DIR, Cancelled, EXTS, ITEMS, Image, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, SKIP_DIRS, VIDEO_EXTS, VIDEO_PRESETS
-from .ffmpeg import FF_PRESETS, encode_ff, find_ffmpeg
-from .images import JPEG_LADDER, find_handbrake, img_protect, psnr, to_working
+from .ffmpeg import CODECS, FF_PRESETS, encode_ff, error_tail, ff_duration, find_ffmpeg, video_spec
+from .images import JPEG_LADDER, MAX_SIDES, limit_size, find_handbrake, img_protect, psnr, to_working
 from .probe import probe_video
 from .state import already_done, fkey
 
@@ -28,7 +28,9 @@ def quick_est(params):
         preset = params.get("preset") if params.get("preset") in PRESETS else "balanced"
         vkey = params.get("vpreset") if params.get("vpreset") in FF_PRESETS else "balanced"
         vmode = params.get("vmode") if params.get("vmode") in ("gpu", "cpu", "slow") else "cpu"
-        vcodec = params.get("vcodec") if params.get("vcodec") in ("hevc", "h264") else "hevc"
+        vcodec = params.get("vcodec") if params.get("vcodec") in CODECS else "hevc"
+        spec = video_spec(params.get("video"))
+        maxside = params.get("maxside") if params.get("maxside") in MAX_SIDES else 0
         imgfmt = params.get("imgfmt") if params.get("imgfmt") in ("webp", "jpeg") else "webp"
         want = {i for i in (params.get("ids") or []) if isinstance(i, int)}
         with LOCK:
@@ -50,7 +52,7 @@ def quick_est(params):
                 if cancel.is_set():
                     raise Cancelled()
                 try:
-                    r = est_image_one(x["path"], x["size"], preset, imgfmt)
+                    r = est_image_one(x["path"], x["size"], preset, imgfmt, maxside)
                 except Exception as e:  # noqa
                     LOG.info("quick estimate skipped %s: %s", x["path"], e)
                     r = None
@@ -66,37 +68,52 @@ def quick_est(params):
             ratio = min(1.0, sa / so) if so else 1.0
             tot = sum(x["size"] for x in imgs)
             res["images"] = {"n": len(imgs), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "sampled": len(got),
-                             "seconds": int(per_photo * len(imgs)) if per_photo is not None else None}
+                             "seconds": int((per_photo if per_photo is not None else 0.3) * len(imgs))}
         if vids:
             q["text"] = "Trying a short piece of a video"
             tot = sum(x["size"] for x in vids)
-            ratio, how, seconds = None, "guess", None
-            mid = vids[len(vids) // 2]
-            info = probe_video(mid["path"])
-            dur = info.get("d") or 0
-            if ff and dur and not cancel.is_set():
-                secs = int(min(10, dur))
+            ratio, how, seconds, problem = None, "guess", None, ""
+            middle = len(vids) // 2
+            dur, mid = 0, vids[middle]
+            # the middle file first; if it can't be tried, two others
+            for mid in [vids[middle], vids[-1], vids[0]][:min(3, len(vids))]:
+                if cancel.is_set():
+                    raise Cancelled()
+                info = probe_video(mid["path"])
+                dur = info.get("d") or (ff_duration(ff, mid["path"]) if ff else 0)
+                if not ff or not dur:
+                    problem = "Couldn't read the length of %s" % mid["name"] if ff else "FFmpeg isn't installed"
+                    continue
+                info["d"] = dur
+                secs = max(1, int(min(10 if vmode == "gpu" else 4, dur)))
                 d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
                 try:
                     out = os.path.join(d, "q.mp4")
-                    t0 = time.perf_counter()
-                    rc, errs, _n = encode_ff(ff, {}, mid["path"], out, vkey, "cpu" if vmode == "slow" else vmode, info, cancel, secs=secs, codec=vcodec)
-                    if rc != 0 and vmode == "gpu":  # no usable graphics card: judge by the CPU instead
+                    for m in ([vmode, "cpu"] if vmode == "gpu" else ["cpu"]):
                         t0 = time.perf_counter()
-                        rc, errs, _n = encode_ff(ff, {}, mid["path"], out, vkey, "cpu", info, cancel, secs=secs, codec=vcodec)
+                        rc, errs, _n = encode_ff(ff, {}, mid["path"], out, spec or vkey, m, info, cancel, secs=secs, codec=vcodec)
+                        if rc == 0 and os.path.isfile(out):
+                            break
                     if rc == 0 and os.path.isfile(out):
-                        part = mid["size"] * secs / float(dur)
+                        part = mid["size"] * min(secs, dur) / float(dur)
                         ratio, how = min(1.0, os.path.getsize(out) / part), "test"
                         # time taken for this piece, scaled up to all the video data: a rough guide only
-                        seconds = int((time.perf_counter() - t0) * tot / part) if part else None
+                        seconds = int((time.perf_counter() - t0) * tot / part)
+                        problem = ""
+                        break
+                    problem = error_tail(errs) or "FFmpeg stopped with code %s" % rc
+                    LOG.warning("estimate encode failed for %s: %s", mid["path"], errs[-8:])
                 finally:
                     shutil.rmtree(d, ignore_errors=True)
             if ratio is None:
                 mbps = mid["size"] * 8 / dur / 1e6 if dur else 0
                 tgt = VIDEO_GUESS_MBPS.get(vkey, 4.0)
                 ratio = min(1.0, tgt / mbps) if mbps else 0.3
+                # no test possible: assume a typical 10 Mbit/s source and a typical encoding speed
+                speed = {"gpu": 5.0, "cpu": 1.0, "slow": 0.4}[vmode]
+                seconds = int(tot * 8 / 10e6 / speed)
             q["done"] += 1
-            res["videos"] = {"n": len(vids), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "how": how, "seconds": seconds}
+            res["videos"] = {"n": len(vids), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "how": how, "seconds": seconds, "error": problem}
         q["result"] = res
         q["state"] = "done"
     except Cancelled:
@@ -110,7 +127,9 @@ def quick_est(params):
 RS = {"state": "idle", "phase": "", "found": 0, "done": 0, "error": "", "rows": [], "folders": [], "outdir": "",
       "cancel": threading.Event(),
       "est": {"state": "idle", "done": 0, "total": 0, "msg": "", "error": "", "result": None, "cancel": threading.Event()}}
-VIDEO_SUFFIXES = tuple(b + e for e in ("", "_gpu", "_slow") for b in ("_480p", "_1080p", "_1080p_hq", "_4k_hevc", "_hb"))
+VIDEO_SUFFIXES = tuple(b + e + c for c in ("", "_h264", "_av1") for e in ("", "_gpu", "_slow")
+                       for b in ("_480p", "_720p", "_1080p", "_1080p_hq", "_1440p", "_1440p_hq", "_2160p", "_2160p_hq",
+                                 "_720p_hq", "_480p_hq", "_full", "_full_hq", "_4k_hevc", "_hb"))
 
 
 def rs_row(p, size, mns, outdir):
@@ -227,13 +246,14 @@ VIDEO_REF = {"gameplay": (1.6, 854, 480, 30), "balanced": (6.0, 1920, 1080, 30),
              "high": (10.0, 1920, 1080, 30), "keep4k": (18.0, 3840, 2160, 60)}
 
 
-def est_image_one(path, orig_size, preset, fmt="webp"):
+def est_image_one(path, orig_size, preset, fmt="webp", maxside=0):
     cfg = PRESETS[preset]
     with Image.open(path) as im0:
         im0.load()
         im = to_working(im0)
     if im.mode == "RGBA" and im.getchannel("A").getextrema() == (255, 255):
         im = im.convert("RGB")
+    im = limit_size(im, maxside)
     if max(im.size) > 16383:
         return None
     if fmt == "jpeg" and im.mode != "RGBA":

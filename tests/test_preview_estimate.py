@@ -36,3 +36,17 @@ def test_estimate_jpeg_and_h264(api, photos, video_dir):
         time.sleep(0.5)
     assert s["state"] == "done"
     assert s["result"]["images"] and s["result"]["videos"]
+
+
+def test_video_settings_and_special_check(api, video_dir, photos):
+    v = _first(api, "video", video_dir)[0]
+    spec = {"h": 720, "fps": 30, "crf": 28, "audio": "remove"}
+    p = api("/api/preview", {"id": v["id"], "video": spec, "vmode": "cpu", "vcodec": "h264"})
+    assert p.get("kind") == "video", p
+    ids = [i["id"] for i in _first(api, "image", photos)]
+    for _ in range(60):
+        s = api("/api/special", {"ids": ids})
+        if not s["running"]:
+            break
+        time.sleep(0.2)
+    assert s["done"] == len(ids)

@@ -37,6 +37,13 @@ export interface StatusResp {
   results: ResultItem[]
   cur: Cur | null
   paused: boolean
+  recycled?: Recycled | null
+}
+
+export interface Recycled {
+  ok: number
+  failed: number
+  msg: string
 }
 
 export interface FFInfo {
@@ -44,6 +51,7 @@ export interface FFInfo {
   handbrake: string
   version: string
   x265: boolean
+  av1?: boolean
   gpu?: boolean
 }
 
@@ -60,6 +68,7 @@ export interface EstPart {
   bytes: number
   after: number
   how?: string
+  error?: string
 }
 
 export interface EstStatus {
@@ -93,7 +102,11 @@ export interface SavedSettings {
   outdir?: string
   outMode?: string
   preset?: string
-  vsize?: string
+  vres?: number
+  vfps?: number
+  vq?: number
+  vaudio?: string
+  maxside?: number
   vspeed?: string
   imgfmt?: string
   vcodec?: string

@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { toRow, type Row } from "@/features/report/rows"
+import { SpecialNote } from "@/features/report/special-note"
 import { TypeSplit } from "@/features/report/type-split"
 import { SpaceMap } from "@/features/report/space-map"
 import { BigFiles } from "@/features/report/big-files"
@@ -51,6 +52,8 @@ export function Report() {
       <div className="mt-6">
         <Hero bytes={total} label={`across ${all.length} file${all.length === 1 ? "" : "s"}`} />
       </div>
+
+      <SpecialNote items={all} />
 
       <div className="mt-8">
         <TypeSplit rows={rows.type} />

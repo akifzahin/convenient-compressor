@@ -22,8 +22,9 @@ from .delete import delete_originals
 from .desktop import open_ui, run_picker
 from .dups import DUP, dup_delete, dup_open, dup_run, open_path
 from .estimate import QE, RS, est_run, quick_est, rs_run, rs_status
-from .ffmpeg import FFINST, FF_PRESETS, NOWIN, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
-from .images import find_handbrake, install_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
+from .special import special_check
+from .ffmpeg import CODECS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
+from .images import MAX_SIDES, limit_size, find_handbrake, install_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .profiles import disk_warning, profiles_load, profiles_save
 from .reports import report_csv_text, report_html, run_job, write_report
@@ -119,7 +120,8 @@ def list_dir(p):
 
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
-SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vsize": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool}
+SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vsize": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool,
+                 "vres": int, "vfps": int, "vq": int, "vaudio": str, "maxside": int}
 
 
 def settings_load():
@@ -163,7 +165,7 @@ def _png_b64(im):
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def preview_image(item, preset, imgfmt):
+def preview_image(item, preset, imgfmt, maxside=0):
     """Compress one photo in memory and return a same-size crop of before and after (pixels at 100%)."""
     path = item["path"]
     with Image.open(path) as im0:
@@ -172,6 +174,8 @@ def preview_image(item, preset, imgfmt):
         im = to_working(im0)
     if im.mode == "RGBA" and im.getchannel("A").getextrema() == (255, 255):
         im = im.convert("RGB")
+    full = im.size
+    im = limit_size(im, maxside)
     d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
     try:
         tmp = os.path.join(d, "p.part")
@@ -186,6 +190,11 @@ def preview_image(item, preset, imgfmt):
             dec.load()
     finally:
         shutil.rmtree(d, ignore_errors=True)
+    if im.size != full:  # stretch both back to the original size so they can be compared spot for spot
+        with Image.open(path) as im0:
+            im0.load()
+            src = to_working(im0).convert(im.mode)
+        dec, im = dec.resize(full, Image.LANCZOS), src
     w, h = im.size
     cw, ch = min(w, 640), min(h, 400)
     box = ((w - cw) // 2, (h - ch) // 2, (w - cw) // 2 + cw, (h - ch) // 2 + ch)
@@ -214,13 +223,18 @@ def preview_video(item, vkey, vmode, vcodec):
         clip = os.path.join(d, "c.mp4")
         cancel = threading.Event()
         mode = vmode
-        rc, errs, _n = encode_ff(ff, {}, path, clip, vkey, mode, info, cancel, secs=3, codec=vcodec, ss=start or None)
-        if (rc != 0 or not os.path.isfile(clip)) and vmode == "gpu":
-            rc, errs, _n = encode_ff(ff, {}, path, clip, vkey, "cpu", info, cancel, secs=3, codec=vcodec, ss=start or None)
-        if rc != 0 or not os.path.isfile(clip):
-            raise ValueError("Couldn't make a preview of this video.")
+        # try as chosen, then without the graphics card, then from the very beginning of the file
+        tries = [(mode, start or None)] + ([("cpu", start or None)] if mode == "gpu" else []) + ([("cpu", None)] if start else [])
+        for m, ss in tries:
+            rc, errs, _n = encode_ff(ff, {}, path, clip, vkey, m, info, cancel, secs=3, codec=vcodec, ss=ss)
+            if rc == 0 and os.path.isfile(clip) and os.path.getsize(clip):
+                start = ss or 0
+                break
+            LOG.warning("preview encode failed (%s, start %s, code %s) for %s: %s", m, ss, rc, path, errs[-8:])
+        else:
+            raise ValueError("Couldn't make a preview. FFmpeg said: %s" % (error_tail(errs) or "nothing (code %s)" % rc))
         a, b = os.path.join(d, "a.png"), os.path.join(d, "b.png")
-        if not (_ff_frame(ff, path, a, start + 1) and _ff_frame(ff, clip, b, 1)):
+        if not (_ff_frame(ff, path, a, start + 1) and _ff_frame(ff, clip, b, 1 if not dur or dur > 1.5 else 0)):
             raise ValueError("Couldn't read a picture from this video.")
         with Image.open(a) as ia, Image.open(b) as ib:
             ia.load(); ib.load()
@@ -468,19 +482,26 @@ class H(BaseHTTPRequestHandler):
                                effort=int(o.get("effort") or 5) if int(o.get("effort") or 5) in (2, 4, 5, 6) else 5,
                                workers=max(0, min(32, int(float(o.get("workers") or 0)))),
                                imgfmt=o.get("imgfmt") if o.get("imgfmt") in ("webp", "jpeg") else "webp",
-                               vcodec=o.get("vcodec") if o.get("vcodec") in ("hevc", "h264") else "hevc")
+                               vcodec=o.get("vcodec") if o.get("vcodec") in CODECS else "hevc",
+                               maxside=o.get("maxside") if o.get("maxside") in MAX_SIDES else 0,
+                               recycle=o.get("recycle") is True)
                     ENC_METHOD[0] = OPT["effort"]
                 except (TypeError, ValueError):
                     return self._json({"error": "One of the numbers in Options isn't valid."})
                 JOB["gpu"] = {"vkey": vkey} if OPT["gpu"] else None
                 JOB["gpu_broken"] = False
                 JOB["vkey"] = vkey
+                spec = video_spec(body.get("video")) if vkey != "custom" else None
+                JOB["vspec"] = spec
+                JOB["recycled"] = None
+                if spec:  # detailed settings: name the copy after them
+                    vp = (spec_label(spec), spec_suffix(spec), spec_label(spec))
                 if OPT["gpu"]:
                     vp = (vp[0], vp[1] + "_gpu", vp[2] + " GPU")
                 elif OPT["vmode"] == "slow" and vkey != "custom":
                     vp = (vp[0], vp[1] + "_slow", vp[2] + " slow")
-                if OPT["vcodec"] == "h264" and vkey != "custom":
-                    vp = (vp[0], vp[1] + "_h264", vp[2] + " H.264")
+                if OPT["vcodec"] in ("h264", "av1") and vkey != "custom":
+                    vp = (vp[0], vp[1] + "_" + OPT["vcodec"], vp[2] + {"h264": " H.264", "av1": " AV1"}[OPT["vcodec"]])
                 JOB["outdir"] = outdir
                 JOB["vpreset"] = vp
                 RESERVED.clear()
@@ -532,7 +553,7 @@ class H(BaseHTTPRequestHandler):
                 rep_path = m.get("html_path", "") if (m and not JOB["running"]) else ""
                 return self._json({"running": JOB["running"], "total": JOB["total"], "done": done, "results": res,
                                    "cur": cur, "run": RUN_ID[0], "report": rep_path,
-                                   "already": JOB["already"], "paused": JOB["pause"].is_set(), "shutdown": JOB["shutdown"]})
+                                   "already": JOB["already"], "paused": JOB["pause"].is_set(), "shutdown": JOB["shutdown"], "recycled": JOB.get("recycled")})
             if path == "/api/pause":
                 if not JOB["running"]:
                     return self._json({"paused": False})
@@ -639,6 +660,7 @@ class H(BaseHTTPRequestHandler):
                 ff = find_ffmpeg()
                 out = {"path": ff, "handbrake": find_handbrake(), "version": ff_version(ff) if ff else "",
                        "x265": ("libx265" in ff_encoders(ff)) if ff else False}
+                out["av1"] = bool(ff) and "libsvtav1" in ff_encoders(ff)
                 if ff and body.get("gpu"):
                     out["gpu"] = ff_gpu_ok(ff)
                 return self._json(out)
@@ -654,6 +676,8 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": str(e)[:200]})
             if path == "/api/ffstatus":
                 return self._json(dict(FFINST))
+            if path == "/api/special":
+                return self._json(special_check(body.get("ids")))
             if path == "/api/qestart":
                 if QE["state"] == "running":
                     return self._json({"error": "already running"})
@@ -689,13 +713,15 @@ class H(BaseHTTPRequestHandler):
                 try:
                     if it["kind"] == "image":
                         pr = body.get("preset") if body.get("preset") in PRESETS else "balanced"
-                        return self._json(preview_image(it, pr, "jpeg" if body.get("imgfmt") == "jpeg" else "webp"))
+                        side = body.get("maxside") if body.get("maxside") in MAX_SIDES else 0
+                        return self._json(preview_image(it, pr, "jpeg" if body.get("imgfmt") == "jpeg" else "webp", side))
                     vk = body.get("vpreset") if body.get("vpreset") in FF_PRESETS else "balanced"
                     vm = body.get("vmode") if body.get("vmode") in ("gpu", "cpu", "slow") else "cpu"
-                    return self._json(preview_video(it, vk, vm, "h264" if body.get("vcodec") == "h264" else "hevc"))
+                    codec = body.get("vcodec") if body.get("vcodec") in CODECS else "hevc"
+                    return self._json(preview_video(it, video_spec(body.get("video")) or vk, vm, codec))
                 except Exception as e:  # noqa
                     LOG.warning("preview failed: %s", e, exc_info=True)
-                    return self._json({"error": str(e)[:200]})
+                    return self._json({"error": str(e)[:400]})
                 finally:
                     PV_LOCK.release()
             if path == "/api/reveal":
