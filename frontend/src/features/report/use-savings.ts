@@ -15,13 +15,20 @@ interface SavingsResp {
 export function useSavings(count: number) {
   const { vres, vfps } = useApp()
   const [res, setRes] = useState<SavingsResp | null>(null)
+  const [error, setError] = useState("")
 
   useEffect(() => {
     let alive = true
     setRes(null)
+    setError("")
     void (async () => {
       let r = await api<SavingsResp>("/api/savings", { start: true, h: vres, fps: vfps })
       while (alive) {
+        if (!r.state) {
+          // An older engine (still running from before an update) doesn't know this question.
+          setError("Couldn't work this out. Close the app's window, start it again, then reload.")
+          return
+        }
         setRes(r)
         if (r.state === "done") return
         await sleep(500)
@@ -35,6 +42,6 @@ export function useSavings(count: number) {
 
   return {
     savings: res?.state === "done" ? res.items : null,
-    progress: res && res.state !== "done" ? `${res.done.toLocaleString()} of ${res.total.toLocaleString()} files checked` : "",
+    progress: error || (res && res.state !== "done" ? `${res.done.toLocaleString()} of ${res.total.toLocaleString()} files checked` : ""),
   }
 }

@@ -25,7 +25,7 @@ export function WorthChart({
   if (!savings)
     return (
       <ReportCard title="What's worth compressing">
-        <p className="text-sm text-muted-foreground">Looking at each file... {progress}</p>
+        <p className="text-sm text-muted-foreground">{progress.startsWith("Couldn't") ? progress : "Looking at each file... " + progress}</p>
       </ReportCard>
     )
   const worth = items.filter((i) => savings[i.id]?.[1] === "worth")

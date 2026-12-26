@@ -8,6 +8,7 @@ import { Report } from "@/features/report/report"
 import { Select } from "@/features/select/select"
 import { Setup } from "@/features/setup/setup"
 import { Welcome } from "@/features/welcome/welcome"
+import { ErrorScreen } from "@/shared/components/error-screen"
 import { api } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
@@ -27,13 +28,15 @@ export default function App() {
 
   return (
     <Shell>
-      {step === "welcome" && <Welcome />}
-      {step === "setup" && <Setup />}
-      {step === "select" && <Select />}
-      {step === "report" && <Report />}
-      {step === "options" && <Options />}
-      {step === "progress" && <ProgressScreen />}
-      {step === "results" && <Results />}
+      <ErrorScreen key={step}>
+        {step === "welcome" && <Welcome />}
+        {step === "setup" && <Setup />}
+        {step === "select" && <Select />}
+        {step === "report" && <Report />}
+        {step === "options" && <Options />}
+        {step === "progress" && <ProgressScreen />}
+        {step === "results" && <Results />}
+      </ErrorScreen>
     </Shell>
   )
 }
