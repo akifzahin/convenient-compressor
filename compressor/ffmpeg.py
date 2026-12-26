@@ -164,7 +164,13 @@ def ff_gpu_ok(ff):
     return _FF["gpu"][ff]
 
 
-def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=None, ss=None):
+def card_can_resize(mode, info):
+    """True when the whole job (read, resize, write) can stay on the graphics card. Only for upright videos
+    whose header we could read; the card's resize filter can't turn a picture."""
+    return mode == "gpu" and info.get("rot") is False and info.get("c") in ("H.264", "H.265", "VP9", "AV1")
+
+
+def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=None, ss=None, on_card=False):
     """The ffmpeg command line. vkey: a preset name or a video_spec() dict.
     mode: 'gpu' (NVIDIA), 'cpu' (medium) or 'slow'."""
     if isinstance(vkey, dict):
@@ -174,7 +180,9 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
     audio = p.get("audio", "keep")
     enc = ff_encoders(ff)
     cmd = [ff, "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
-    if mode == "gpu":
+    if on_card:
+        cmd += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]  # frames never leave the card
+    elif mode == "gpu":
         cmd += ["-hwaccel", "auto"]  # decode on the graphics card too; falls back to the CPU by itself
     if ss:
         cmd += ["-ss", str(ss)]
@@ -185,6 +193,9 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
     vf = []
     # never upscales; both sides must be even numbers for the encoders
     vf.append("scale=-2:'trunc(min(%d,ih)/2)*2'" % p["h"] if p["h"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'")
+    if on_card:
+        size = "-2:'trunc(min(%d,ih)/2)*2'" % p["h"] if p["h"] else "'trunc(iw/2)*2':'trunc(ih/2)*2'"
+        vf = ["scale_cuda=%s:format=yuv420p" % size]
     fps = info.get("f") or 0
     if p["fps"] and (not fps or fps > p["fps"] + 0.5):
         vf.append("fps=%d" % p["fps"])
@@ -206,7 +217,8 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
         cmd += ["-c:v", "libx265", "-preset", speed, "-crf", str(p["crf"]), "-x265-params", "log-level=error", "-tag:v", "hvc1"]
     else:  # a build without x265: H.264 instead (bigger files)
         cmd += ["-c:v", "libx264", "-preset", speed, "-crf", str(max(18, p["crf"] - 5))]
-    cmd += ["-pix_fmt", "yuv420p"]
+    if not on_card:  # on the card the format is set by scale_cuda
+        cmd += ["-pix_fmt", "yuv420p"]
     if audio != "remove":
         if audio == "small":
             cmd += ["-c:a", "aac", "-b:a", "96k"]
@@ -247,21 +259,36 @@ def _run_ff(cmd, item, cancel, dur):
     return rc, errs
 
 
+_NO_CARD_RESIZE = set()  # FFmpeg copies where resizing on the card failed but the ordinary way worked
+
+
 def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=None, ss=None):
     """Encode one video. Returns (exit code, error lines, note). Retries once with AAC audio when the
     original audio cannot be copied into an MP4."""
     dur = info.get("d") or 0
     if secs and dur:
         dur = min(dur, secs)
-    rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, True, codec, ss), item, cancel, dur)
+    on_card = card_can_resize(mode, info) and ff not in _NO_CARD_RESIZE
+    rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, True, codec, ss, on_card), item, cancel, dur)
     note = ""
+    if rc != 0 and on_card and not _AUDIO_TROUBLE.search(" ".join(errs[-6:])):  # do it the ordinary way instead
+        LOG.info("resizing on the graphics card failed for %s: %s", src, errs[-3:])
+        on_card = False
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        item["pct"] = 0.0
+        rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, True, codec, ss), item, cancel, dur)
+        if rc == 0:
+            _NO_CARD_RESIZE.add(ff)  # it works without, so don't try again with every file
     if rc != 0 and _AUDIO_TROUBLE.search(" ".join(errs[-6:])):
         try:
             os.remove(out)
         except OSError:
             pass
         item["pct"] = 0.0
-        rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, False, codec, ss), item, cancel, dur)
+        rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, False, codec, ss, on_card), item, cancel, dur)
         if rc == 0:
             note = "audio re-encoded to AAC"
     return rc, errs, note

@@ -86,7 +86,7 @@ def selftest():
         if not ff:
             return True, "not installed (only needed for videos) - the program can download it"
         enc = ff_encoders(ff)
-        return True, "%s - HEVC CPU encoder: %s, NVIDIA encoder listed: %s" % (ff_version(ff), "yes" if "libx265" in enc else "NO", "yes" if "hevc_nvenc" in enc else "no")
+        return True, "%s - HEVC CPU encoder: %s, graphics card encoder listed: %s" % (ff_version(ff), "yes" if "libx265" in enc else "NO", "yes" if "hevc_nvenc" in enc else "no")
 
     check("FFmpeg (videos)", ffc)
     check("Log file", logf)

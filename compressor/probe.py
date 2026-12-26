@@ -63,6 +63,9 @@ def _probe_mp4(path):
                 if t1 == b"tkhd":
                     info["w"] = int.from_bytes(moov[b1 - 8:b1 - 4], "big") >> 16
                     info["h"] = int.from_bytes(moov[b1 - 4:b1], "big") >> 16
+                    a11 = int.from_bytes(moov[b1 - 44:b1 - 40], "big")  # display matrix: 1.0 when not turned
+                    a22 = int.from_bytes(moov[b1 - 28:b1 - 24], "big")
+                    info["rot"] = (a11, a22) != (0x10000, 0x10000)
                 elif t1 == b"mdia":
                     for t2, a2, b2 in _boxes(moov, a1, b1):
                         if t2 == b"mdhd":
@@ -95,6 +98,7 @@ def _probe_mp4(path):
                                                              for i in range(min(n, 200000)))
             if handler == b"vide":
                 out["w"], out["h"], out["c"] = info.get("w"), info.get("h"), info.get("codec")
+                out["rot"] = bool(info.get("rot"))
                 if info.get("hdr"):
                     out["hdr"] = info["hdr"]
                 if info.get("ts") and info.get("du"):

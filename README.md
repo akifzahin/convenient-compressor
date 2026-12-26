@@ -42,7 +42,7 @@ uploads anything itself.
 | | |
 |---|---|
 | 🖼️ **Photos** | WebP or JPEG with a quality check on every file, optional resizing, original dates kept |
-| 🎬 **Videos** | H.265, H.264 or AV1, from 480p up to original resolution, with NVIDIA speed-up |
+| 🎬 **Videos** | H.265, H.264 or AV1, from 480p up to original resolution, with graphics card speed-up |
 | 🎯 **Simple goals** | Balanced, Smallest or Best quality, with every detail adjustable |
 | 👀 **See first** | Estimated savings and time, plus a before and after slider on your own file |
 | 📊 **Report** | Where the space goes, biggest files, duplicates |

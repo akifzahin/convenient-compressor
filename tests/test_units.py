@@ -63,3 +63,19 @@ def test_pick_build_prefers_newest_release_and_falls_back_to_master():
     listing += "%s  ffmpeg-n10.0-latest-win64-gpl-10.0.zip\n%s  ffmpeg-n10.0-latest-win64-gpl-shared-10.0.zip\n" % (c, a)
     assert S.pick_build(listing) == ("ffmpeg-n10.0-latest-win64-gpl-10.0.zip", c)
     assert S.pick_build("%s  ffmpeg-master-latest-win64-gpl.zip\n" % a) == ("ffmpeg-master-latest-win64-gpl.zip", a)
+
+
+def test_resizing_stays_on_the_card_only_when_safe(monkeypatch):
+    from compressor import ffmpeg
+
+    monkeypatch.setattr(ffmpeg, "ff_encoders", lambda ff: {"hevc_nvenc", "libx265"})
+    info = {"c": "H.264", "rot": False, "f": 30}
+    assert ffmpeg.card_can_resize("gpu", info)
+    assert not ffmpeg.card_can_resize("cpu", info)
+    assert not ffmpeg.card_can_resize("gpu", dict(info, rot=True))  # phone video held upright
+    assert not ffmpeg.card_can_resize("gpu", {})
+    spec = {"h": 720, "fps": 0, "crf": 26, "audio": "keep"}
+    on = " ".join(ffmpeg.ff_cmd("ff", "a.mp4", "b.mp4", spec, "gpu", info, codec="hevc", on_card=True))
+    assert "scale_cuda=" in on and "-pix_fmt" not in on and "-hwaccel cuda" in on
+    off = " ".join(ffmpeg.ff_cmd("ff", "a.mp4", "b.mp4", spec, "gpu", info, codec="hevc"))
+    assert "scale_cuda" not in off and "-pix_fmt yuv420p" in off

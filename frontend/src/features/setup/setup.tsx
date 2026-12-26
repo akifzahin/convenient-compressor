@@ -122,9 +122,9 @@ export function Setup() {
             title="Graphics card boost"
             detail={
               ff?.gpu
-                ? "NVIDIA card found. Fast video mode is available."
+                ? "Graphics card found. Fast video mode is available."
                 : ready
-                  ? "No NVIDIA card detected. Videos will use the processor (slower, smaller files)."
+                  ? "No supported graphics card detected. Videos will use the processor (slower, smaller files)."
                   : "Checked once FFmpeg is ready."
             }
           />
