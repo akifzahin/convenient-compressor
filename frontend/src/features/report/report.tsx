@@ -11,6 +11,7 @@ import { BigFiles } from "@/features/report/big-files"
 import { TimelineGrid } from "@/features/report/timeline-grid"
 import { SizeCards } from "@/features/report/size-cards"
 import { Duplicates } from "@/features/report/duplicates"
+import { Similar } from "@/features/report/similar"
 import { Hero } from "@/shared/components/hero"
 import type { Item } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
@@ -79,6 +80,7 @@ export function Report() {
 
       <div className="mt-10">
         <Duplicates totalBytes={total} onRemoved={dropPaths} />
+        <Similar onRemoved={dropPaths} />
       </div>
 
       <div className="mt-10 flex flex-wrap items-center justify-end gap-3">

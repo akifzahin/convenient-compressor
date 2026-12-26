@@ -168,3 +168,23 @@ def test_stop_after_and_skip_are_offered(page, media):
     open_row(page, "Videos")
     expect(page.get_by_role("checkbox", name="Skip videos that are already small for their length")).to_be_checked()
     compress(page)
+
+
+def test_similar_photos_are_found_and_nothing_is_picked(page, media):
+    with Image.effect_noise((12, 8), 90) as pattern:
+        big = pattern.convert("RGB").resize((1200, 800), Image.BICUBIC)
+    big.save(str(media / "beach.png"))
+    big.resize((600, 400)).save(str(media / "beach_copy.jpg"), quality=80)
+    button(page, "Start").click()
+    page.get_by_text("Paste a folder path instead").click()
+    box = page.get_by_placeholder("Paste a folder path and press Enter")
+    box.fill(str(media))
+    box.press("Enter")
+    button(page, "Continue").click()
+    expect(page.get_by_text("Here's what we found")).to_be_visible(timeout=90000)
+    button(page, "Find similar photos").click()
+    expect(page.get_by_role("img", name="beach.png")).to_be_visible(timeout=60000)
+    expect(page.get_by_role("checkbox", name="Remove beach_copy.jpg")).not_to_be_checked()
+    button(page, "Select all but the best").click()
+    expect(page.get_by_role("checkbox", name="Remove beach_copy.jpg")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Remove beach.png")).not_to_be_checked()

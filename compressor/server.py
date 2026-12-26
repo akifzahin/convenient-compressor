@@ -18,7 +18,7 @@ from .delete import delete_originals
 from .desktop import open_ui
 from .dups import DUP, dup_delete, dup_open, dup_run, open_path
 from .estimate import QE, quick_est
-from . import insights
+from . import insights, similar
 from .special import special_check
 from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
 from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
@@ -569,6 +569,20 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": str(e)[:200]})
             if path == "/api/ffstatus":
                 return self._json(dict(FFINST))
+            if path == "/api/similar":
+                if body.get("start") and similar.SIM["state"] != "running":
+                    with LOCK:
+                        paths = [it["path"] for it in ITEMS.values() if it["kind"] == "image"]
+                    similar.SIM["cancel"].clear()
+                    similar.SIM.update(state="running", done=0, total=len(paths), groups=[])
+                    threading.Thread(target=similar.run, args=(paths,), daemon=True).start()
+                if body.get("cancel"):
+                    similar.SIM["cancel"].set()
+                return self._json(similar.status())
+            if path == "/api/simthumb":
+                return self._json({"src": similar.thumb(body.get("group"), body.get("idx"))})
+            if path == "/api/simdelete":
+                return self._json({"results": similar.remove(body.get("remove") or [])})
             if path == "/api/tally":
                 return self._json(db_tally())
             if path == "/api/compare":

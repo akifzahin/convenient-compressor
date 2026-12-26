@@ -17,11 +17,11 @@ os.environ["CC_DATA_DIR"] = tempfile.mkdtemp(prefix="cc_test_data_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)  # so "import compressor" finds the package next to this tests folder
 
-from compressor import (core, delete, desktop, dups, estimate, ffmpeg as ffmpeg_mod, images, insights,  # noqa: E402
+from compressor import (core, delete, desktop, dups, estimate, ffmpeg as ffmpeg_mod, images, insights, similar,  # noqa: E402
                         probe, reports, selftest, server, state)
 from PIL import Image  # noqa: E402
 
-MODULES = [core, state, probe, ffmpeg_mod, images, insights, reports, delete, estimate, dups,
+MODULES = [core, state, probe, ffmpeg_mod, images, insights, similar, reports, delete, estimate, dups,
            desktop, selftest, server]
 
 

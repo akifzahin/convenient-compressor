@@ -44,11 +44,12 @@ uploads anything itself.
 | 🖼️ **Photos** | WebP or JPEG with a quality check on every file, optional resizing, original dates kept |
 | 🎬 **Videos** | H.265, H.264 or AV1, from 480p up to original resolution, with graphics card speed-up |
 | 🎯 **Simple goals** | Balanced, Smallest or Best quality, with every detail adjustable |
-| 👀 **See first** | Estimated savings and time, plus a before and after slider on your own file |
-| 📊 **Report** | Where the space goes, biggest files, duplicates |
+| 👀 **See first** | Estimated savings and time, a before and after slider, and a quality check on real results |
+| 📊 **Report** | What's worth compressing, best savings first, duplicates and similar photos, a running total |
 | 🛡️ **Protection** | Ultra HDR photos, Motion Photos and HDR videos are left alone by default |
 | ⚡ **Turbo scan** | Lists huge NTFS drives quickly (asks for permission once) |
 | ⏯️ **Resumable** | Pause, or stop and continue later. Finished files are skipped |
+| 🌙 **Overnight** | Run for a set number of hours, biggest savings first |
 
 ## Quick start
 
