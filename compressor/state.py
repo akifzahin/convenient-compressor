@@ -101,6 +101,17 @@ def db_get(path):
         return None
 
 
+def db_tally():
+    """Files compressed since the app was first used, and how much smaller the copies are."""
+    con = db()
+    if con is None:
+        return {"files": 0, "saved": 0}
+    with DB_LOCK:
+        n, saved = con.execute("SELECT COUNT(*), COALESCE(SUM(size - new_size), 0) FROM files"
+                               " WHERE status='ok' AND new_size IS NOT NULL AND new_size < size").fetchone()
+    return {"files": n, "saved": saved}
+
+
 def db_put(item, label):
     """Remember the outcome of one file (compressed or deliberately left alone)."""
     status = "ok" if item.get("status") in ("ok", "warn", "done") else "kept" if item.get("status") == "kept" else None

@@ -24,7 +24,7 @@ from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec
 from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
-from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start
+from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start, db_tally
 
 
 MIME = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp"}
@@ -173,6 +173,45 @@ def _ff_frame(ff, src, out, ss):
     r = subprocess.run([ff, "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-ss", str(ss), "-i", src, "-frames:v", "1",
                         "-vf", "scale=%d:-2" % PREVIEW_W, out], capture_output=True, timeout=90, creationflags=NOWIN)
     return r.returncode == 0 and os.path.isfile(out)
+
+
+def compare(item):
+    """The original and the copy that was really saved, at the same spot, to check before removing originals."""
+    path, new = item["path"], item.get("new_path")
+    if not new or not os.path.isfile(new):
+        raise ValueError("The smaller copy is no longer there.")
+    if not os.path.isfile(path):
+        raise ValueError("The original has already been removed.")
+    if item["kind"] == "image":
+        with Image.open(path) as a, Image.open(new) as b:
+            a.load(); b.load()
+            before = to_working(a).convert("RGB")
+            after = to_working(b).convert("RGB")
+        if after.size != before.size:
+            after = after.resize(before.size, Image.LANCZOS)
+        w, h = before.size
+        cw, ch = min(w, 640), min(h, 400)
+        box = ((w - cw) // 2, (h - ch) // 2, (w - cw) // 2 + cw, (h - ch) // 2 + ch)
+        before, after, w, h = before.crop(box), after.crop(box), cw, ch
+    else:
+        ff = find_ffmpeg()
+        if not ff:
+            raise ValueError("Checking a video needs FFmpeg.")
+        ss = int((probe_video(path).get("d") or 0) * 0.4)
+        d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
+        try:
+            a, b = os.path.join(d, "a.png"), os.path.join(d, "b.png")
+            if not (_ff_frame(ff, path, a, ss) and _ff_frame(ff, new, b, ss)):
+                raise ValueError("Couldn't read a picture from this video.")
+            with Image.open(a) as ia, Image.open(b) as ib:
+                ia.load(); ib.load()
+                before = ia.convert("RGB")
+                after = ib.convert("RGB").resize(ia.size)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+        w, h = before.size
+    return {"kind": item["kind"], "before": _png_b64(before), "after": _png_b64(after), "w": w, "h": h,
+            "orig": item["size"], "new": os.path.getsize(new)}
 
 
 def preview_video(item, vkey, vmode, vcodec):
@@ -530,6 +569,18 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": str(e)[:200]})
             if path == "/api/ffstatus":
                 return self._json(dict(FFINST))
+            if path == "/api/tally":
+                return self._json(db_tally())
+            if path == "/api/compare":
+                with LOCK:
+                    it = dict(ITEMS.get(body.get("id"), {})) if isinstance(body.get("id"), int) else {}
+                if not it:
+                    return self._json({"error": "Pick a file first."})
+                with PV_LOCK:
+                    try:
+                        return self._json(compare(it))
+                    except (ValueError, OSError, subprocess.SubprocessError) as e:
+                        return self._json({"error": str(e)})
             if path == "/api/savings":
                 if body.get("start"):
                     insights.start(body.get("h") if body.get("h") in HEIGHTS else 1080, body.get("fps") if body.get("fps") in (0, 30, 60) else 0)

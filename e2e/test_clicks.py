@@ -61,6 +61,12 @@ def test_whole_flow_keeps_originals(page, media):
     assert len(new_files(media, before, {".webp"})) == 2
     assert len(new_files(media, before, {".mp4"})) == 1
     expect(page.get_by_text("files compressed")).to_be_visible()
+    expect(page.get_by_text("All time:")).to_be_visible()
+    button(page, "Check 3 files").click()
+    expect(page.get_by_text("1 of 3:")).to_be_visible()
+    expect(page.get_by_role("img", name="Smaller version")).to_be_visible(timeout=60000)
+    button(page, "Next").click()
+    expect(page.get_by_text("2 of 3:")).to_be_visible()
 
 
 @pytest.mark.parametrize("fmt, size, extension, width", [

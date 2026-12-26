@@ -3,9 +3,11 @@ import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Hero } from "@/shared/components/hero"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
+import { Tally } from "@/shared/components/tally"
 import { api, type DeleteResp } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
+import { SpotCheck } from "@/features/results/spot-check"
 import { ShutdownNotice } from "@/features/results/shutdown-notice"
 
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
@@ -77,6 +79,7 @@ export function Results() {
         <CardContent className="space-y-6">
           <Hero bytes={Math.max(0, saved)} label="freed up" />
           <SqueezeBar before={before} after={before ? before - saved : null} />
+          <Tally />
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
             {tiles.map(([big, small]) => (
               <div key={small} className="rounded-lg bg-secondary p-4">
@@ -149,6 +152,8 @@ export function Results() {
           </CardContent>
         </Card>
       )}
+
+      {!recycled && deletable.length > 0 && !delDone && <SpotCheck done={deletable} />}
 
       {!recycled && deletable.length > 0 && (
         <Card className="mt-4">

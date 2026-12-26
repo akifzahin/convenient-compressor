@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
+import { CompareSlider } from "@/shared/components/compare-slider"
 import { presetFor } from "@/features/options/goals"
 import { api, type Item, type PreviewResp } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
@@ -14,7 +15,6 @@ export function PreviewSlider({ list }: { list: Item[] }) {
   const [kind, setKind] = useState<"image" | "video">(photos.length ? "image" : "video")
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<PreviewResp | null>(null)
-  const [pos, setPos] = useState(50)
   const [sample, setSample] = useState(0)
 
   // An old comparison would be misleading once the choices change.
@@ -40,7 +40,6 @@ export function PreviewSlider({ list }: { list: Item[] }) {
     })
     setBusy(false)
     setRes(r)
-    setPos(50)
   }
 
   const another = () => {
@@ -95,31 +94,7 @@ export function PreviewSlider({ list }: { list: Item[] }) {
 
       {res && !res.error && res.before && res.after && (
         <div className="space-y-2">
-          <div
-            className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-xl border bg-muted select-none"
-            style={{ aspectRatio: `${res.w ?? 16} / ${res.h ?? 9}` }}
-          >
-            <img src={res.before} alt="Original" className="absolute inset-0 size-full object-contain" draggable={false} />
-            <img
-              src={res.after}
-              alt="Smaller version"
-              className="absolute inset-0 size-full object-contain"
-              style={{ clipPath: `inset(0 0 0 ${pos}%)` }}
-              draggable={false}
-            />
-            <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{ left: `${pos}%` }} />
-            <span className="absolute top-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Original</span>
-            <span className="absolute top-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Smaller</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={pos}
-            onChange={(e) => setPos(Number(e.target.value))}
-            aria-label="Drag to compare the original and the smaller version"
-            className="mx-auto block w-full max-w-2xl accent-[var(--primary)]"
-          />
+          <CompareSlider key={res.after} before={res.before} after={res.after} w={res.w} h={res.h} />
           <p className="text-center text-sm text-muted-foreground">
             {res.kind === "image" && res.orig != null && res.new != null
               ? `This photo: ${fmt(res.orig)} → ${fmt(res.new)}. ${res.note ?? ""}`

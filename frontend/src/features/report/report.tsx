@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { toRow, type Row } from "@/features/report/rows"
+import { Tally } from "@/shared/components/tally"
 import { useSavings } from "@/features/report/use-savings"
 import { WorthChart } from "@/features/report/worth-chart"
 import { SpecialNote } from "@/features/report/special-note"
@@ -63,6 +64,7 @@ export function Report() {
       </div>
 
       <div className="mt-10 space-y-5">
+        <Tally />
         <WorthChart items={all} savings={savings} progress={progress} onPick={pick} />
         <SpaceMap key={all.length} items={all} onPick={pick} />
         <div className="grid gap-5 md:grid-cols-2">
