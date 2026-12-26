@@ -1,6 +1,7 @@
 import { ReportCard, tint } from "@/features/report/report-card"
 import type { Verdict } from "@/features/report/use-savings"
 import { Button } from "@/shared/ui/button"
+import { Progress } from "@/shared/ui/progress"
 import type { Item } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
 
@@ -15,16 +16,19 @@ export function WorthChart({
   items,
   savings,
   progress,
+  percent,
   onPick,
 }: {
   items: Item[]
   savings: Record<number, [number, Verdict]> | null
   progress: string
+  percent: number | null
   onPick: (list: Item[], title: string) => void
 }) {
   if (!savings)
     return (
       <ReportCard title="What's worth compressing">
+        {!progress.startsWith("Couldn't") && <Progress value={percent} className="mb-3 h-2.5" />}
         <p className="text-sm text-muted-foreground">{progress.startsWith("Couldn't") ? progress : "Looking at each file... " + progress}</p>
       </ReportCard>
     )

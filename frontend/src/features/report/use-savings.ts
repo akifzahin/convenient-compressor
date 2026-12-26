@@ -42,6 +42,7 @@ export function useSavings(count: number) {
 
   return {
     savings: res?.state === "done" ? res.items : null,
+    percent: res && res.state !== "done" && res.total ? (res.done / res.total) * 100 : null,
     progress: error || (res && res.state !== "done" ? `${res.done.toLocaleString()} of ${res.total.toLocaleString()} files checked` : ""),
   }
 }

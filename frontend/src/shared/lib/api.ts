@@ -76,6 +76,8 @@ export interface EstPart {
 export interface EstStatus {
   state: string
   text: string
+  done?: number
+  total?: number
   result: { images: EstPart | null; videos: EstPart | null } | null
 }
 

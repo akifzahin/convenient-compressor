@@ -129,3 +129,12 @@
     @apply font-sans;
     }
 }
+/* The moving piece of a progress bar that has nothing to count yet. */
+@keyframes slide-bar {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+.slide-bar { animation: slide-bar 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .slide-bar { animation: none; width: 100%; opacity: 0.6; }
+}

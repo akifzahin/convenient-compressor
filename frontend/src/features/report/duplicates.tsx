@@ -96,7 +96,7 @@ function Steps({ stage }: { stage: number }) {
             <span
               className={cn(
                 "grid size-5 place-items-center rounded-full text-xs",
-                done || now ? "bg-primary text-primary-foreground" : "bg-muted",
+                done || now ? "bg-data text-background" : "bg-muted",
                 now && "animate-pulse motion-reduce:animate-none",
               )}
             >
@@ -125,7 +125,7 @@ function Busy({ prog, onCancel }: { prog: Prog; onCancel: () => void }) {
           <span className="text-muted-foreground">Looking at file sizes...</span>
         )}
       </div>
-      <Progress value={prog.total > 0 ? Math.max(3, pct) : 100} className={cn("mt-3 h-2.5", prog.total === 0 && "animate-pulse motion-reduce:animate-none")} />
+      <Progress value={prog.total > 0 ? Math.max(3, pct) : null} className="mt-3 h-2.5" />
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>{fmt(prog.bytes)} read</span>
         {prog.sets > 0 && <span>{prog.sets.toLocaleString()} possible sets</span>}

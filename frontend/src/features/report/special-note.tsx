@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { TriangleAlert } from "lucide-react"
+import { Progress } from "@/shared/ui/progress"
 import { api, sleep, type Item } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
@@ -44,9 +45,12 @@ export function SpecialNote({ items }: { items: Item[] }) {
   ].filter(Boolean)
   if (!parts.length) {
     return found.running ? (
-      <p className="mt-4 text-sm text-muted-foreground">
-        Checking for special phone photos and HDR videos: {found.done.toLocaleString()} of {found.total.toLocaleString()}
-      </p>
+      <div className="mt-4 space-y-2">
+        <p className="text-sm text-muted-foreground">
+          Checking for special phone photos and HDR videos: {found.done.toLocaleString()} of {found.total.toLocaleString()}
+        </p>
+        <Progress value={found.total ? (found.done / found.total) * 100 : null} className="h-2" />
+      </div>
     ) : null
   }
   return (

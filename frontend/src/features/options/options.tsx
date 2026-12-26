@@ -5,6 +5,7 @@ import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { FolderBrowser } from "@/shared/components/folder-browser"
 import { FineTune } from "@/features/options/fine-tune"
 import { GOALS, goalOf, presetFor } from "@/features/options/goals"
+import { Progress } from "@/shared/ui/progress"
 import { PreviewSlider } from "@/features/options/preview-slider"
 import { api, sleep, type EstStatus, type FFInfo, type StartResp } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
@@ -31,6 +32,7 @@ export function Options() {
   const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, stopAfter, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
+  const [estPct, setEstPct] = useState<number | null>(null)
   const [msg, setMsg] = useState("")
   const [busy, setBusy] = useState(false)
 
@@ -58,6 +60,7 @@ export function Options() {
   useEffect(() => {
     let alive = true
     setEst(null)
+    setEstPct(null)
     const timer = window.setTimeout(async () => {
       await api("/api/qecancel")
       for (let i = 0; i < 30; i++) {
@@ -80,7 +83,10 @@ export function Options() {
           return
         }
         const s = await api<EstStatus>("/api/qestatus")
-        if (s.state === "running") continue
+        if (s.state === "running") {
+          if (s.total) setEstPct(((s.done ?? 0) / s.total) * 100)
+          continue
+        }
         if (s.state !== "done" || !s.result) {
           setEst("error")
           return
@@ -212,6 +218,7 @@ export function Options() {
               ) : (
                 <p className="display text-5xl font-extrabold tracking-tight text-data tabular-nums">{est ? fmt(saving) : "..."}</p>
               )}
+              {est === null && <Progress value={estPct} className="mt-2 h-2" />}
               {est && est !== "error" && (
                 <p className="text-sm text-muted-foreground">
                   about {percent}% smaller{est.guess ? " (videos: rough guess)" : ""}

@@ -33,7 +33,7 @@ export function Report() {
   const all = useMemo(() => Object.values(allItems), [allItems])
   const rows = useMemo(() => buildRows(all), [all])
   const total = sum(all)
-  const { savings, progress } = useSavings(all.length)
+  const { savings, progress, percent } = useSavings(all.length)
 
   // Goes to Options with only the chosen files.
   const pick = (list: Item[], title: string) => {
@@ -66,7 +66,7 @@ export function Report() {
 
       <div className="mt-10 space-y-5">
         <Tally />
-        <WorthChart items={all} savings={savings} progress={progress} onPick={pick} />
+        <WorthChart items={all} savings={savings} progress={progress} percent={percent} onPick={pick} />
         <SpaceMap key={all.length} items={all} onPick={pick} />
         <div className="grid gap-5 md:grid-cols-2">
           <BigFiles items={all} savings={savings} onPick={pick} />

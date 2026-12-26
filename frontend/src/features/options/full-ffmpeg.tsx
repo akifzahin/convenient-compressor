@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Button } from "@/shared/ui/button"
+import { Progress } from "@/shared/ui/progress"
 import { api, sleep, type FFInfo, type FFStatus } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
@@ -8,6 +9,7 @@ export function FullFFmpeg() {
   const { ff, patch } = useApp()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState("")
+  const [pct, setPct] = useState(0)
 
   const get = async () => {
     setBusy(true)
@@ -18,6 +20,7 @@ export function FullFFmpeg() {
       await sleep(800)
       s = await api<FFStatus>("/api/ffstatus")
       setMsg(s.msg)
+      setPct(s.pct)
     } while (s.state !== "done" && s.state !== "error")
     if (s.state === "error") {
       setMsg("That didn't work: " + s.error)
@@ -34,6 +37,7 @@ export function FullFFmpeg() {
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void get()}>
         {ff?.limited ? "Get the full FFmpeg to use your graphics card" : "Get the full FFmpeg to use AV1"}
       </Button>
+      {busy && <Progress value={pct || null} className="h-2" />}
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
     </div>
   )

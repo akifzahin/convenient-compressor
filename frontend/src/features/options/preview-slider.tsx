@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
+import { Progress } from "@/shared/ui/progress"
 import { CompareSlider } from "@/shared/components/compare-slider"
 import { presetFor } from "@/features/options/goals"
 import { api, type Item, type PreviewResp } from "@/shared/lib/api"
@@ -89,7 +90,12 @@ export function PreviewSlider({ list }: { list: Item[] }) {
         {pick && <span className="truncate text-sm text-muted-foreground">{pick.name}</span>}
       </div>
 
-      {busy && <p className="text-sm text-muted-foreground">{kind === "video" ? "Encoding 3 seconds, this can take a little while..." : "Compressing..."}</p>}
+      {busy && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">{kind === "video" ? "Encoding 3 seconds, this can take a little while..." : "Compressing..."}</p>
+          <Progress value={null} className="h-2" />
+        </div>
+      )}
       {res?.error && <p className="text-sm break-words text-destructive">{res.error}</p>}
 
       {res && !res.error && res.before && res.after && (

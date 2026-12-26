@@ -15,7 +15,7 @@ export function ScanPanel() {
     <div className="mt-6 rounded-2xl border bg-card p-6">
       <div className="display text-4xl font-extrabold tabular-nums">{total.toLocaleString()}</div>
       <div className="text-muted-foreground">files found so far</div>
-      <Progress value={100} className="mt-4 h-2 animate-pulse motion-reduce:animate-none" />
+      <Progress value={null} className="mt-4 h-2" />
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>{scan.images.toLocaleString()} photos</span>
         <span>{scan.videos.toLocaleString()} videos</span>

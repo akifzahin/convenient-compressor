@@ -1,7 +1,7 @@
 import { useState } from "react"
-import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Progress } from "@/shared/ui/progress"
 import { CompareSlider } from "@/shared/components/compare-slider"
 import { api, type PreviewResp, type ResultItem } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
@@ -53,9 +53,10 @@ export function SpotCheck({ done }: { done: ResultItem[] }) {
               {at + 1} of {picked.length}: {picked[at].name}
             </p>
             {busy && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> Opening both...
-              </p>
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Opening both...</p>
+                <Progress value={null} className="h-2" />
+              </div>
             )}
             {res?.error && <p className="text-sm break-words text-destructive">{res.error}</p>}
             {res?.before && res.after && (
