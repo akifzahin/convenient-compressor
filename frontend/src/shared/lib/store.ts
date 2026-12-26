@@ -71,6 +71,8 @@ interface AppState {
   vaudio: VAudio
   maxside: MaxSide
   recycle: boolean
+  skipEff: boolean // leave videos that are already small for their length
+  stopAfter: number // hours, 0 = run until done
   vspeed: VSpeed
   imgfmt: ImgFmt
   vcodec: VCodec
@@ -109,6 +111,8 @@ export const useApp = create<AppState>()((set) => ({
   vaudio: "keep",
   maxside: 0,
   recycle: false,
+  skipEff: true,
+  stopAfter: 0,
   vspeed: "cpu",
   imgfmt: "webp",
   vcodec: "hevc",
@@ -142,7 +146,7 @@ export const useApp = create<AppState>()((set) => ({
 const SAVE_KEY = "cc-state-v1"
 const SAVED = [
   "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanNote", "items", "allItems", "scope",
-  "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "results",
+  "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "skipEff", "stopAfter", "results",
   "since", "total", "recycled", "startedAt", "outDirUsed",
 ] as const
 

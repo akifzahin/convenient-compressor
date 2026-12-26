@@ -7,9 +7,10 @@ import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from .core import ITEMS, JOB, LOG, OPT, REPORT_DIR, VERSION
+from .core import ITEMS, JOB, LOCK, LOG, OPT, REPORT_DIR, VERSION
 from .delete import delete_originals
 from .images import process, process_video
+from .insights import video_info, video_saving
 from .state import db_commit, db_run_end
 
 
@@ -194,13 +195,26 @@ def run_job(ids, preset, meta):
     keep_awake(True)
     try:
         workers = OPT["workers"] or max(2, min(8, (os.cpu_count() or 2)))
+        deadline = time.time() + OPT["stop_after"] * 3600 if OPT["stop_after"] else None
+        videos = [i for i in ids if ITEMS[i]["kind"] == "video"]
+        if deadline:  # not everything will fit, so the biggest savings go first
+            worth = {i: video_saving(video_info(ITEMS[i]["path"]), ITEMS[i]["size"], OPT["height"], OPT["fps"])[0] for i in videos}
+            videos.sort(key=lambda i: worth[i], reverse=True)
+
+        def in_time(work, item, *args):
+            if deadline and time.time() >= deadline:
+                item.update(status="cancelled", msg="time was up - run again to continue")
+                with LOCK:
+                    JOB["results"].append(dict(item))
+                return
+            work(item, *args)
+
         with ThreadPoolExecutor(max_workers=workers) as ex:
             for i in ids:
                 if ITEMS[i]["kind"] == "image":
-                    ex.submit(process, ITEMS[i], preset)
-        for i in ids:  # videos one at a time: HandBrake already uses every CPU core
-            if ITEMS[i]["kind"] == "video":
-                process_video(ITEMS[i])
+                    ex.submit(in_time, process, ITEMS[i], preset)
+        for i in videos:  # one at a time: the encoder already uses the whole processor or card
+            in_time(process_video, ITEMS[i])
     finally:
         meta["finished"] = time.time()
         write_report(meta)

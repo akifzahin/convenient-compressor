@@ -28,7 +28,7 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, stopAfter, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [msg, setMsg] = useState("")
@@ -36,7 +36,7 @@ export function Options() {
 
   const vpreset = presetFor(vres, vq)
   const video = useMemo(() => ({ h: vres, fps: vfps, crf: vq, audio: vaudio }), [vres, vfps, vq, vaudio])
-  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect }
+  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, skipEff, stopAfter }
 
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
@@ -123,7 +123,7 @@ export function Options() {
       video,
       ids,
       settings: { react: true, folders, files, recursive, ...choices },
-      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, vmode: vspeed, gpu: vspeed === "gpu" },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, skip_efficient: skipEff, stop_after: stopAfter, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
     })
     setBusy(false)
@@ -228,6 +228,18 @@ export function Options() {
             {est && est !== "error" && est.problem && (
               <p className="text-xs break-words text-destructive">The video test failed, so this is a rough guess. {est.problem}</p>
             )}
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">Stop after</span>
+              <select className="rounded-md border bg-background px-2 py-1.5" value={stopAfter} onChange={(e) => patch({ stopAfter: Number(e.target.value) })}>
+                <option value={0}>All done</option>
+                {[1, 2, 4, 8, 12].map((h) => (
+                  <option key={h} value={h}>
+                    {h} hour{h === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {stopAfter > 0 && <p className="text-xs text-muted-foreground">Biggest savings go first. It finishes the file it's on, and the rest wait for next time.</p>}
             <label className="flex items-center justify-between gap-3 text-sm">
               <span className="text-muted-foreground">When finished</span>
               <select

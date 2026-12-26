@@ -79,3 +79,16 @@ def test_resizing_stays_on_the_card_only_when_safe(monkeypatch):
     assert "scale_cuda=" in on and "-pix_fmt" not in on and "-hwaccel cuda" in on
     off = " ".join(ffmpeg.ff_cmd("ff", "a.mp4", "b.mp4", spec, "gpu", info, codec="hevc"))
     assert "scale_cuda" not in off and "-pix_fmt yuv420p" in off
+
+
+def test_savings_guess_tells_bloated_from_efficient():
+    from compressor import insights
+
+    info = {"w": 1920, "h": 1080, "f": 30, "d": 600}
+    bloated = 600 * 20_000_000 // 8  # 20 Mbit/s
+    saved, verdict = insights.video_saving(info, bloated)
+    assert verdict == "worth" and 0.7 * bloated < saved < 0.85 * bloated
+    assert insights.video_saving(info, 600 * 4_000_000 // 8) == (0, "efficient")
+    assert insights.video_saving(info, 600 * 4_000_000 // 8, height=480)[1] == "worth"  # a smaller picture needs less
+    assert insights.video_saving({}, 1000) == (400, "worth")
+    assert insights.image_saving("a.heic", 10**6) == (0, "efficient")

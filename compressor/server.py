@@ -18,8 +18,9 @@ from .delete import delete_originals
 from .desktop import open_ui
 from .dups import DUP, dup_delete, dup_open, dup_run, open_path
 from .estimate import QE, quick_est
+from . import insights
 from .special import special_check
-from .ffmpeg import CODECS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
+from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
 from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
@@ -95,7 +96,8 @@ def list_dir(p):
 
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool,
-                 "vres": int, "vfps": int, "vq": int, "vaudio": str, "maxside": int}
+                 "vres": int, "vfps": int, "vq": int, "vaudio": str, "maxside": int,
+                 "skipEff": bool, "stopAfter": int}
 
 
 def settings_load():
@@ -387,7 +389,8 @@ class H(BaseHTTPRequestHandler):
                                imgfmt=o.get("imgfmt") if o.get("imgfmt") in ("webp", "jpeg") else "webp",
                                vcodec=o.get("vcodec") if o.get("vcodec") in CODECS else "hevc",
                                maxside=o.get("maxside") if o.get("maxside") in MAX_SIDES else 0,
-                               recycle=o.get("recycle") is True)
+                               recycle=o.get("recycle") is True, skip_efficient=o.get("skip_efficient") is True,
+                               stop_after=max(0.0, min(1000.0, float(o.get("stop_after") or 0))))
                     ENC_METHOD[0] = OPT["effort"]
                 except (TypeError, ValueError):
                     return self._json({"error": "One of the numbers in Options isn't valid."})
@@ -396,6 +399,7 @@ class H(BaseHTTPRequestHandler):
                 JOB["vkey"] = vkey
                 spec = video_spec(body.get("video"))
                 JOB["vspec"] = spec
+                OPT.update(height=spec["h"] if spec else 1080, fps=spec["fps"] if spec else 0)
                 JOB["recycled"] = None
                 if spec:  # detailed settings: name the copy after them
                     vp = (spec_label(spec), spec_suffix(spec), spec_label(spec))
@@ -526,6 +530,10 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": str(e)[:200]})
             if path == "/api/ffstatus":
                 return self._json(dict(FFINST))
+            if path == "/api/savings":
+                if body.get("start"):
+                    insights.start(body.get("h") if body.get("h") in HEIGHTS else 1080, body.get("fps") if body.get("fps") in (0, 30, 60) else 0)
+                return self._json(insights.status())
             if path == "/api/special":
                 return self._json(special_check(body.get("ids")))
             if path == "/api/qestart":

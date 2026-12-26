@@ -108,7 +108,7 @@ OUT_SUFFIX_RE = re.compile(r"_(480p|720p|1080p|1440p|2160p|full|4k_hevc|hb)(_hq)
 ENC_METHOD = [5]  # WebP encoder effort for real runs (0 fastest .. 6 smallest)
 GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}  # NVENC quality fallback values
 # choices from the Options box (set by /api/start for each run)
-OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc", "maxside": 0, "recycle": False}
+OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc", "maxside": 0, "recycle": False, "skip_efficient": False, "stop_after": 0.0, "height": 1080, "fps": 0}
 BASE_DIR0 = DATA_DIR
 _EMPTY_SRC = {"folders": [], "files": [], "rec": True, "label": ""}
 REPORT_DIR = os.path.join(DATA_DIR, "reports")

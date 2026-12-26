@@ -14,6 +14,7 @@ from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUST
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
+from .insights import video_info, video_saving
 from .state import already_done, db_put
 
 
@@ -693,6 +694,9 @@ def process_video(item):
                 JOB["already"] += 1
             return
         info = probe_video(path)
+        if OPT["skip_efficient"] and video_saving(video_info(path), item["size"], OPT["height"], OPT["fps"])[1] == "efficient":
+            item.update(status="skipped", msg="already small for its length - left alone")
+            return
         if OPT["protect"] or OPT["skip_hevc"] or OPT["min_vmbps"]:
             why = video_skip_reason(info, item["size"])
             if why:

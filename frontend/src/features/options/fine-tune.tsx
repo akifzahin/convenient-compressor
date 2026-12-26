@@ -92,7 +92,7 @@ function Row({ name, summary, open, onToggle, children }: { name: string; summar
 
 // Every detail, one row each. A row shows what is chosen now and opens when clicked.
 export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos: boolean; onBrowse: () => void }) {
-  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, patch } = useApp()
+  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, skipEff, patch } = useApp()
   const [open, setOpen] = useState("")
   const toggle = (name: string) => () => setOpen(open === name ? "" : name)
   const title = <T extends string>(list: Opt<T>[], v: T) => list.find((o) => o.value === v)?.title ?? v
@@ -176,6 +176,10 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
           {ff?.path && ff.av1 === false && <FullFFmpeg />}
           <h3 className="pt-1 font-semibold">Speed</h3>
           <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
+          <label className="flex items-start gap-2.5 text-sm">
+            <Checkbox className="mt-0.5" checked={skipEff} onCheckedChange={(v) => patch({ skipEff: v === true })} />
+            <span>Skip videos that are already small for their length</span>
+          </label>
           {protectBox("Skip HDR videos, so their colours are not washed out")}
         </Row>
       )}

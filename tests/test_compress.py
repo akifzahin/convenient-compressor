@@ -1,5 +1,6 @@
 """End-to-end: real files are compressed by the real engine."""
 import os
+import time
 
 from conftest import S
 from conftest import start_and_wait
@@ -83,3 +84,34 @@ def test_originals_are_removed_only_when_asked(api, wait_idle, photos):
     assert done and s["recycled"]["ok"] == len(done), s["recycled"]
     assert all(not os.path.exists(r["path"]) and os.path.exists(r["new_path"]) for r in done)
     assert all(os.path.exists(r["path"]) for r in s["results"] if r["status"] != "ok")
+
+
+def test_time_limit_leaves_the_rest_for_next_time(api, wait_idle, photos, monkeypatch):
+    res = api("/api/scan", {"kind": "both", "folders": [photos], "recursive": True})
+    ids = [i["id"] for i in res["items"]]
+    clock = [1000.0]
+    real = S.run_job.__globals__["time"]
+
+    class Later:
+        def time(self):
+            clock[0] += 7200  # each look at the clock is two hours later
+            return clock[0]
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    job_globals = S.run_job.__globals__
+    monkeypatch.setitem(job_globals, "time", Later())
+    done = start_and_wait(api, wait_idle, ids, {"stop_after": 1})
+    assert {r["status"] for r in done["results"]} == {"cancelled"} and len(done["results"]) == len(ids)
+
+
+def test_savings_are_worked_out_for_scanned_files(api, photos):
+    api("/api/scan", {"kind": "both", "folders": [photos], "recursive": True})
+    r = api("/api/savings", {"start": True})
+    for _ in range(100):
+        if r["state"] == "done":
+            break
+        time.sleep(0.1)
+        r = api("/api/savings")
+    assert len(r["items"]) == 4 and all(v[1] == "worth" for v in r["items"].values())

@@ -139,3 +139,26 @@ def test_reload_and_back(page, media):
     expect(button(page, "Compress now")).to_be_visible()
     button(page, "Back").click()
     expect(page.get_by_text("Here's what we found")).to_be_visible()
+
+
+def test_report_ranks_by_savings(page, media):
+    button(page, "Start").click()
+    page.get_by_text("Paste a folder path instead").click()
+    box = page.get_by_placeholder("Paste a folder path and press Enter")
+    box.fill(str(media))
+    box.press("Enter")
+    button(page, "Continue").click()
+    expect(page.get_by_text("What's worth compressing")).to_be_visible(timeout=90000)
+    expect(page.get_by_text(re.compile("You could free about"))).to_be_visible(timeout=60000)
+    expect(page.get_by_text(re.compile("^saves ~")).first).to_be_visible()
+    button(page, "Biggest").click()
+    expect(page.get_by_text(re.compile("^saves ~"))).to_have_count(0)
+
+
+def test_stop_after_and_skip_are_offered(page, media):
+    to_options(page, media)
+    page.get_by_label("Stop after").select_option(label="8 hours")
+    expect(page.get_by_text("Biggest savings go first.", exact=False)).to_be_visible()
+    open_row(page, "Videos")
+    expect(page.get_by_role("checkbox", name="Skip videos that are already small for their length")).to_be_checked()
+    compress(page)

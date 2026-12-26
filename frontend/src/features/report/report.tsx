@@ -1,6 +1,8 @@
 import { useMemo } from "react"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { toRow, type Row } from "@/features/report/rows"
+import { useSavings } from "@/features/report/use-savings"
+import { WorthChart } from "@/features/report/worth-chart"
 import { SpecialNote } from "@/features/report/special-note"
 import { TypeSplit } from "@/features/report/type-split"
 import { SpaceMap } from "@/features/report/space-map"
@@ -29,6 +31,7 @@ export function Report() {
   const all = useMemo(() => Object.values(allItems), [allItems])
   const rows = useMemo(() => buildRows(all), [all])
   const total = sum(all)
+  const { savings, progress } = useSavings(all.length)
 
   // Goes to Options with only the chosen files.
   const pick = (list: Item[], title: string) => {
@@ -60,9 +63,10 @@ export function Report() {
       </div>
 
       <div className="mt-10 space-y-5">
+        <WorthChart items={all} savings={savings} progress={progress} onPick={pick} />
         <SpaceMap key={all.length} items={all} onPick={pick} />
         <div className="grid gap-5 md:grid-cols-2">
-          <BigFiles items={all} onPick={pick} />
+          <BigFiles items={all} savings={savings} onPick={pick} />
           <TimelineGrid items={all} />
         </div>
       </div>
