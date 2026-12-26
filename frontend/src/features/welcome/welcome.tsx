@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { ArrowRight, Eye, Images, Lock, ShieldCheck } from "lucide-react"
 import { Button } from "@/shared/ui/button"
-import { api, type RunInfo, type SavedSettings } from "@/shared/lib/api"
+import { api, type FFInfo, type RunInfo, type SavedSettings } from "@/shared/lib/api"
 import { ScanPanel } from "@/shared/components/scan-panel"
 import { scanAndRoute } from "@/features/select/scan"
 import { useApp, type ImgFmt, type Preset, type VCodec, type VSpeed, type MaxSide, type VAudio, type VFps, type VRes } from "@/shared/lib/store"
@@ -53,6 +53,19 @@ export function Welcome() {
     })()
   }, [patch])
 
+  // If the video tool can't use the graphics card, get one that can before going on.
+  const start = async () => {
+    setBusy(true)
+    try {
+      const ff = await api<FFInfo>("/api/ffinfo", { gpu: true })
+      patch({ ff, vspeed: ff.gpu ? "gpu" : "cpu" })
+      patch(ff.fix ? { step: "setup", afterSetup: "select" } : { step: "select" })
+    } catch {
+      patch({ step: "select" })
+    }
+    setBusy(false)
+  }
+
   const resume = async () => {
     if (!run) return
     const st = run.settings
@@ -94,7 +107,8 @@ export function Welcome() {
           <Button
             size="lg"
             className="group mt-9 h-14 gap-3 rounded-xl px-10 text-lg font-semibold shadow-lg shadow-primary/30"
-            onClick={() => patch({ step: "select" })}
+            disabled={busy}
+            onClick={() => void start()}
           >
             Start
             <ArrowRight className="size-5 transition-transform group-hover:translate-x-1" />

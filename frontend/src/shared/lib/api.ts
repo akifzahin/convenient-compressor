@@ -57,6 +57,7 @@ export interface FFInfo {
   x265: boolean
   av1?: boolean
   limited?: boolean // there is a graphics card, but this FFmpeg cannot use it
+  fix?: boolean // ...and downloading another copy should help
   gpu?: boolean
 }
 

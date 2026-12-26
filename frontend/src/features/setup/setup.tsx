@@ -52,7 +52,7 @@ export function Setup() {
     let alive = true
     void check().then((f) => {
       if (!alive) return
-      if (f.path) goOn()
+      if (f.path && !f.fix) goOn()
       else if (!autoTried.current) {
         autoTried.current = true // the person already chose videos, so fetch the tool without another click
         void installRef.current()
@@ -68,6 +68,7 @@ export function Setup() {
     setErr("")
     setMsg("Starting...")
     setPct(0)
+    let failed = false
     await api("/api/ffinstall")
     for (;;) {
       await sleep(800)
@@ -76,13 +77,14 @@ export function Setup() {
       setPct(s.pct)
       if (s.state === "error") {
         setErr(s.error)
+        failed = true
         break
       }
       if (s.state === "done") break
     }
     setBusy(false)
     const f = await check()
-    if (f.path) goOn()
+    if (f.path && !failed) goOn()
   }
 
   installRef.current = install
@@ -107,12 +109,14 @@ export function Setup() {
       <Card>
         <CardContent className="space-y-1">
           <Row
-            state={checking && !ff ? "busy" : ready ? "ok" : "warn"}
+            state={(checking && !ff) || busy ? "busy" : ready ? "ok" : "warn"}
             title="Video tool (FFmpeg)"
             detail={
               checking && !ff
                 ? "Checking..."
-                : ready
+                : busy && ready
+                  ? "Getting a copy that works with your graphics card. This only happens once."
+                  : ready
                   ? `Ready, version ${ff?.version ?? ""}`
                   : "No working copy found. It is a free, trusted tool, needed only for videos (one download, kept for next time)."
             }
@@ -131,23 +135,25 @@ export function Setup() {
             }
           />
 
-          {!ready && !checking && (
+          {(busy || err || (!ready && !checking)) && (
             <div className="space-y-4 pt-4">
               {busy && (
                 <div className="space-y-2">
-                  <Progress value={pct} />
+                  <Progress value={pct || null} />
                   <p className="text-sm text-muted-foreground">{msg}</p>
                 </div>
               )}
               {err && (
                 <div className="rounded-lg bg-[var(--warning-bg)] p-3 text-sm">
                   <p className="font-semibold">That didn't work: {err}</p>
-                  <p className="mt-1 text-muted-foreground">
+                  <p className="mt-1 text-muted-foreground" hidden={ready}>
                     You can also install it yourself. Open a terminal and run{" "}
                     <code className="rounded bg-muted px-1">winget install Gyan.FFmpeg</code>, then press Check again.
                   </p>
                 </div>
               )}
+              {!ready && (
+              <>
               <div className="flex flex-wrap gap-2">
                 <Button onClick={install} disabled={busy}>
                   Download FFmpeg
@@ -166,6 +172,8 @@ export function Setup() {
                   Use this
                 </Button>
               </div>
+              </>
+              )}
             </div>
           )}
         </CardContent>
@@ -176,7 +184,7 @@ export function Setup() {
           variant={ready ? "default" : "ghost"}
           onClick={() => patch({ setupDone: true, step: useApp.getState().afterSetup })}
         >
-          {ready ? "Continue" : "Skip videos and continue"}
+          {busy && ready ? "Skip for now" : ready ? "Continue" : "Skip videos and continue"}
         </Button>
       </div>
     </div>

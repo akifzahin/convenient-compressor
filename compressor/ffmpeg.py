@@ -310,6 +310,11 @@ def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=Non
 CARD_OS = [False]  # tests turn this on to try the older-driver path off Windows
 
 
+def ff_fixable():
+    """Would downloading help an FFmpeg that can't use the graphics card? Only once, and never over the person's own choice."""
+    return (os.name == "nt" or CARD_OS[0]) and not ff_custom() and not os.path.isfile(os.path.join(DATA_DIR, "ffmpeg", "card_checked"))
+
+
 def pick_builds(listing):
     """From BtbN's checksum list: [(file name, sha256)] of the release builds, newest first; else the daily master build."""
     releases, master = [], []
@@ -401,6 +406,9 @@ def install_ffmpeg(log=print, prog=None):
                 os.replace(os.path.join(chosen, exe), os.path.join(dest, exe))
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    if has_card:  # the best copy for this card is now in place, so Start doesn't download again
+        with open(os.path.join(dest, "card_checked"), "w") as f:
+            f.write("ok")
     ff = os.path.join(dest, "ffmpeg.exe")
     chk = subprocess.run([ff, "-version"], capture_output=True, timeout=60, creationflags=NOWIN)
     if chk.returncode != 0:

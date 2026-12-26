@@ -137,3 +137,15 @@ def test_an_older_ffmpeg_is_fetched_when_the_driver_is_too_old(monkeypatch, tmp_
     monkeypatch.setattr(ffmpeg, "CARD_OS", [True])
     with open(ffmpeg.install_ffmpeg(log=lambda m: None)) as f:
         assert f.read() == older
+
+
+def test_start_downloads_for_the_card_only_once(monkeypatch, tmp_path):
+    from compressor import ffmpeg
+
+    monkeypatch.setattr(ffmpeg, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(ffmpeg, "CARD_OS", [True])
+    monkeypatch.setattr(ffmpeg, "FF_CUSTOM", [""])
+    assert ffmpeg.ff_fixable()
+    (tmp_path / "ffmpeg").mkdir()
+    (tmp_path / "ffmpeg" / "card_checked").write_text("ok")
+    assert not ffmpeg.ff_fixable()
