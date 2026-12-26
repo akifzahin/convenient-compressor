@@ -102,7 +102,7 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
     {
       value: "gpu",
       title: "Fast",
-      hint: ff?.gpu ? "Uses your graphics card" : ff?.gpu === undefined ? "Checking your graphics card..." : ff.limited ? "Needs the full version of FFmpeg" : "Needs a graphics card (not found)",
+      hint: ff?.gpu ? "Uses your graphics card" : ff?.gpu === undefined ? "Checking your graphics card..." : ff.limited ? "Needs a different FFmpeg (button below)" : "Needs a graphics card (not found)",
       disabled: !ff?.gpu,
     },
     { value: "cpu", title: "Smaller files", hint: "Processor, medium speed" },

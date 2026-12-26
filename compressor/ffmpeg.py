@@ -12,7 +12,7 @@ from .core import APP_DIR, APP_TITLE, DATA_DIR, Cancelled, GPU_Q, LOG, OPT
 FF_BASE = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 FF_ANY_OS = [False]  # tests only: allow the Windows download logic to run elsewhere
 NOWIN = 0x08000000 if os.name == "nt" else 0
-_FF = {"enc": {}, "ver": {}, "gpu": {}}
+_FF = {"enc": {}, "ver": {}, "gpu": {}, "old_driver": {}}
 FFINST = {"state": "idle", "msg": "", "pct": 0, "error": ""}
 # per preset: biggest height kept (smaller videos are not enlarged), frame-rate cap (0 = none), CPU quality (lower = better)
 FF_PRESETS = {
@@ -158,15 +158,23 @@ def ff_encoders(ff):
 def ff_gpu_ok(ff):
     """Does this PC's graphics card really encode HEVC with NVENC? A tiny test encode, cached."""
     if ff not in _FF["gpu"]:
-        ok = False
+        ok, old = False, False
         if "hevc_nvenc" in ff_encoders(ff):
             try:
                 r = ff_run(ff, ["-f", "lavfi", "-i", "color=c=black:s=640x360:d=0.2:r=10", "-c:v", "hevc_nvenc", "-f", "null", "-"], timeout=40)
                 ok = r.returncode == 0
+                old = not ok and b"required nvenc API version" in r.stderr
             except Exception:  # noqa
                 ok = False
         _FF["gpu"][ff] = ok
+        _FF["old_driver"][ff] = old
     return _FF["gpu"][ff]
+
+
+def ff_too_new(ff):
+    """True when the card is fine but this FFmpeg wants a newer graphics driver than the PC has."""
+    ff_gpu_ok(ff)
+    return _FF["old_driver"].get(ff, False)
 
 
 def card_can_resize(mode, info):
@@ -299,9 +307,12 @@ def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=Non
     return rc, errs, note
 
 
-def pick_build(listing):
-    """Chooses from BtbN's checksum list: (file name, sha256) of the newest release build, else the daily master build."""
-    best, master = None, None
+CARD_OS = [False]  # tests turn this on to try the older-driver path off Windows
+
+
+def pick_builds(listing):
+    """From BtbN's checksum list: [(file name, sha256)] of the release builds, newest first; else the daily master build."""
+    releases, master = [], []
     for line in listing.splitlines():
         parts = line.split()
         if len(parts) != 2 or not re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
@@ -309,75 +320,92 @@ def pick_build(listing):
         sha, name = parts[0].lower(), parts[1].lstrip("*")
         m = re.fullmatch(r"ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl-\d+\.\d+\.zip", name)
         if m:
-            ver = (int(m.group(1)), int(m.group(2)))
-            if best is None or ver > best[0]:
-                best = (ver, name, sha)
+            releases.append(((int(m.group(1)), int(m.group(2))), name, sha))
         elif name == "ffmpeg-master-latest-win64-gpl.zip":
-            master = (name, sha)
-    if best:
-        return best[1], best[2]
-    if master:
-        return master
-    raise RuntimeError("could not find the right download in the list")
+            master = [(name, sha)]
+    out = [(name, sha) for _, name, sha in sorted(releases, reverse=True)] or master
+    if not out:
+        raise RuntimeError("could not find the right download in the list")
+    return out
 
 
-def install_ffmpeg(log=print, prog=None):
-    """Windows: download BtbN's full FFmpeg build, check its SHA-256, unpack ffmpeg.exe
-    (and ffprobe.exe) into the 'ffmpeg' folder next to the program."""
-    import tempfile
+def pick_build(listing):
+    return pick_builds(listing)[0]
+
+
+def _fetch(name, want, folder, log, prog):
+    """Downloads one build, checks its SHA-256 and unpacks ffmpeg.exe (and ffprobe.exe) into folder."""
     import urllib.request
     import zipfile
 
+    tmpzip = os.path.join(folder, "download.zip")
+    h = hashlib.sha256()
+    with urllib.request.urlopen(urllib.request.Request(FF_BASE + name, headers={"User-Agent": APP_TITLE}), timeout=60) as r, open(tmpzip, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        got = 0
+        while True:
+            b = r.read(1 << 20)
+            if not b:
+                break
+            f.write(b)
+            h.update(b)
+            got += len(b)
+            log("Downloading FFmpeg... %d of %d MB" % (got >> 20, total >> 20) if total else "Downloading FFmpeg... %d MB" % (got >> 20))
+            if prog and total:
+                prog(min(95, int(95 * got / total)))
+    if h.hexdigest() != want:
+        raise RuntimeError("the download did not match its checksum, so it was not installed")
+    log("Unpacking...")
+    with zipfile.ZipFile(tmpzip) as z:
+        for exe in ("ffmpeg.exe", "ffprobe.exe"):
+            names = [n for n in z.namelist() if n.lower().endswith("/bin/" + exe)]
+            if not names:
+                if exe == "ffmpeg.exe":
+                    raise RuntimeError("ffmpeg.exe was not inside the download")
+                continue
+            with z.open(names[0]) as src_, open(os.path.join(folder, exe), "wb") as dst:
+                shutil.copyfileobj(src_, dst)
+            os.chmod(os.path.join(folder, exe), 0o755)
+    os.remove(tmpzip)
+
+
+def install_ffmpeg(log=print, prog=None):
+    """Windows: download BtbN's full FFmpeg build into the app's 'ffmpeg' folder. If the graphics driver is too
+    old for the newest one, the next older release is tried instead."""
+    import tempfile
+    import urllib.request
+
     if os.name != "nt" and not FF_ANY_OS[0]:
         raise RuntimeError("automatic download is Windows-only - install FFmpeg with your package manager")
-    hdr = {"User-Agent": APP_TITLE}
     log("Checking the download...")
-    with urllib.request.urlopen(urllib.request.Request(FF_BASE + "checksums.sha256", headers=hdr), timeout=30) as r:
-        name, want = pick_build(r.read(200000).decode("ascii", "replace"))
-    fd, tmpzip = tempfile.mkstemp(suffix=".zip")
-    os.close(fd)
+    with urllib.request.urlopen(urllib.request.Request(FF_BASE + "checksums.sha256", headers={"User-Agent": APP_TITLE}), timeout=30) as r:
+        builds = pick_builds(r.read(200000).decode("ascii", "replace"))
+    has_card = bool(shutil.which("nvidia-smi"))
+    dest = os.path.join(DATA_DIR, "ffmpeg")
+    os.makedirs(dest, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="ffdl_", dir=dest)
     try:
-        h = hashlib.sha256()
-        with urllib.request.urlopen(urllib.request.Request(FF_BASE + name, headers=hdr), timeout=60) as r, open(tmpzip, "wb") as f:
-            total = int(r.headers.get("Content-Length") or 0)
-            got = 0
-            while True:
-                b = r.read(1 << 20)
-                if not b:
-                    break
-                f.write(b)
-                h.update(b)
-                got += len(b)
-                log("Downloading FFmpeg... %d of %d MB" % (got >> 20, total >> 20) if total else "Downloading FFmpeg... %d MB" % (got >> 20))
-                if prog and total:
-                    prog(min(95, int(95 * got / total)))
-        if h.hexdigest() != want:
-            raise RuntimeError("the download did not match its checksum, so it was not installed")
-        log("Unpacking...")
-        dest = os.path.join(DATA_DIR, "ffmpeg")
-        os.makedirs(dest, exist_ok=True)
-        with zipfile.ZipFile(tmpzip) as z:
-            for exe in ("ffmpeg.exe", "ffprobe.exe"):
-                names = [n for n in z.namelist() if n.lower().endswith("/bin/" + exe)]
-                if not names:
-                    if exe == "ffmpeg.exe":
-                        raise RuntimeError("ffmpeg.exe was not inside the download")
-                    continue
-                part = os.path.join(dest, exe + ".part")
-                with z.open(names[0]) as src_, open(part, "wb") as dst:
-                    shutil.copyfileobj(src_, dst)
-                os.chmod(part, 0o755)
-                os.replace(part, os.path.join(dest, exe))
+        chosen = None
+        for n, (name, want) in enumerate(builds):
+            folder = os.path.join(work, str(n))
+            os.makedirs(folder)
+            _fetch(name, want, folder, log, prog)
+            exe = os.path.join(folder, "ffmpeg.exe")
+            chosen = chosen or folder  # the newest is kept if nothing older suits the card either
+            if not (has_card and (os.name == "nt" or CARD_OS[0]) and ff_too_new(exe)):
+                chosen = folder
+                break
+            log("Your graphics driver is older than that one needs. Trying an earlier FFmpeg...")
+        for exe in ("ffmpeg.exe", "ffprobe.exe"):
+            if os.path.isfile(os.path.join(chosen, exe)):
+                os.replace(os.path.join(chosen, exe), os.path.join(dest, exe))
     finally:
-        try:
-            os.remove(tmpzip)
-        except OSError:
-            pass
+        shutil.rmtree(work, ignore_errors=True)
     ff = os.path.join(dest, "ffmpeg.exe")
     chk = subprocess.run([ff, "-version"], capture_output=True, timeout=60, creationflags=NOWIN)
     if chk.returncode != 0:
         raise RuntimeError("the downloaded ffmpeg.exe does not start")
-    for k in ("ver", "enc", "gpu"):
+    for k in ("ver", "enc", "gpu", "old_driver"):
         _FF[k].pop(ff, None)
     return ff
 

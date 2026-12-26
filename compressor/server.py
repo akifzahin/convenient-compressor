@@ -20,7 +20,7 @@ from .dups import DUP, dup_delete, dup_open, dup_run, open_path
 from .estimate import QE, quick_est
 from . import insights, similar
 from .special import special_check
-from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_version, ffinstall_run, find_ffmpeg
+from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_gpu_ok, ff_set_custom, ff_too_new, ff_version, ffinstall_run, find_ffmpeg
 from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
@@ -564,6 +564,7 @@ class H(BaseHTTPRequestHandler):
                 out["limited"] = bool(ff) and bool(shutil.which("nvidia-smi")) and "hevc_nvenc" not in ff_encoders(ff)
                 if ff and body.get("gpu"):
                     out["gpu"] = ff_gpu_ok(ff)
+                    out["limited"] = out["limited"] or ff_too_new(ff)
                 return self._json(out)
             if path == "/api/ffinstall":
                 if FFINST["state"] != "running":

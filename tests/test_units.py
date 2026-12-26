@@ -113,3 +113,27 @@ def test_a_cut_down_ffmpeg_is_passed_over(monkeypatch, tmp_path):
     assert ffmpeg.find_ffmpeg() == full
     os.remove(full)
     assert ffmpeg.find_ffmpeg() == ""
+
+
+def test_an_older_ffmpeg_is_fetched_when_the_driver_is_too_old(monkeypatch, tmp_path):
+    import io
+    import urllib.request
+
+    from compressor import ffmpeg
+
+    newest, older = "ffmpeg-n9.1-latest-win64-gpl-9.1.zip", "ffmpeg-n8.1-latest-win64-gpl-8.1.zip"
+    listing = "%s  %s\n%s  %s\n" % ("a" * 64, older, "b" * 64, newest)
+
+    def fetch(name, want, folder, log, prog):
+        (tmp_path / folder / "ffmpeg.exe").write_text(name)
+
+    monkeypatch.setattr(ffmpeg, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(ffmpeg, "FF_ANY_OS", [True])
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(listing.encode()))
+    monkeypatch.setattr(ffmpeg, "_fetch", fetch)
+    monkeypatch.setattr(ffmpeg, "ff_too_new", lambda exe: open(exe).read() == newest)
+    monkeypatch.setattr(ffmpeg.shutil, "which", lambda name: "nvidia-smi")
+    monkeypatch.setattr(ffmpeg.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(ffmpeg, "CARD_OS", [True])
+    with open(ffmpeg.install_ffmpeg(log=lambda m: None)) as f:
+        assert f.read() == older

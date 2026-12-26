@@ -27,7 +27,7 @@ export function FullFFmpeg() {
     } else {
       const ff = await api<FFInfo>("/api/ffinfo", { gpu: true })
       patch(ff.gpu ? { ff, vspeed: "gpu" } : { ff })
-      setMsg(ff.av1 && !ff.limited ? "" : "Downloaded, but the app is still using your other FFmpeg.")
+      setMsg(ff.av1 && !ff.limited ? "" : "Downloaded, but it still can't do that. Updating your graphics driver may fix it.")
     }
     setBusy(false)
   }
@@ -35,7 +35,7 @@ export function FullFFmpeg() {
   return (
     <div className="space-y-1">
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void get()}>
-        {ff?.limited ? "Get the full FFmpeg to use your graphics card" : "Get the full FFmpeg to use AV1"}
+        {ff?.limited ? "Get an FFmpeg that works with your graphics card" : "Get the full FFmpeg to use AV1"}
       </Button>
       {busy && <Progress value={pct || null} className="h-2" />}
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
