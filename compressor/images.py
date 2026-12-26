@@ -479,6 +479,19 @@ def process(item, preset):
             if reserved and not item.get("new_path"):
                 RESERVED.discard(reserved)
             JOB["results"].append(dict(item))
+        log_result(item)
+
+
+def log_result(item):
+    """One line per finished file. Failures are already logged in full where they happen."""
+    status = item.get("status")
+    if status == "error":
+        return
+    if status in ("ok", "warn"):
+        LOG.info("done %s: %d -> %d bytes%s", item["name"], item["size"], item.get("new_size") or 0,
+                 " (%s)" % item["msg"] if item.get("msg") else "")
+    else:
+        LOG.info("%s %s: %s", status, item["name"], item.get("msg") or "")
 
 
 def alloc_target(path, suffix, ext):
@@ -710,8 +723,10 @@ def process_video(item):
         item["mtime_ns"] = st.st_mtime_ns
         tmp = target[:-4] + ".part.mp4"
         item["pct"] = 0.0
+        item["started"] = time.time()
         JOB["cur"] = item["id"]
         gpu = JOB["gpu"] and not JOB["gpu_broken"]
+        LOG.info("compressing %s with the %s", path, "graphics card" if gpu else "processor")
 
         def attempt(use_gpu):
             if ff:
@@ -733,7 +748,7 @@ def process_video(item):
             item["pct"] = 0.0
             rc, errs, note = attempt(False)
             bad = rc != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0
-            note = "GPU failed - used CPU (see Debug)"
+            note = "graphics card failed, so the processor was used"
         if bad:
             tail = " | ".join(l for l in errs[-3:] if l)
             raise RuntimeError("%s failed (code %s) %s" % ("FFmpeg" if ff else "HandBrake", rc, tail))
@@ -774,6 +789,7 @@ def process_video(item):
             if reserved and not item.get("new_path"):
                 RESERVED.discard(reserved)
             JOB["results"].append(dict(item))
+        log_result(item)
 
 
 _HB_VER = {}

@@ -5,7 +5,7 @@ import logging.handlers
 import os
 import threading
 import time
-from .core import BASE_DIR, Image, LOG, _thumb, same_picture
+from .core import BASE_DIR, Image, LOG, _thumb, same_picture, RECENT
 
 
 try:
@@ -16,6 +16,19 @@ except ImportError:  # very unusual Python build: resume then relies on file nam
 LOG_DIR = os.path.join(BASE_DIR, "logs")
 LOG_PATH = os.path.join(LOG_DIR, "squeezer.log")
 DB_PATH = os.path.join(BASE_DIR, "squeezer.db")
+
+
+class _Recent(logging.Handler):
+    """Keeps the latest lines in memory so the app can show them."""
+    count = 0
+
+    def emit(self, record):
+        _Recent.count += 1
+        RECENT.append((_Recent.count, record.levelname, self.format(record)))
+
+
+def last_line():
+    return _Recent.count
 
 
 def setup_logging():
@@ -30,6 +43,9 @@ def setup_logging():
         h = logging.StreamHandler()
     h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     LOG.addHandler(h)
+    recent = _Recent()
+    recent.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+    LOG.addHandler(recent)
 
 
 setup_logging()

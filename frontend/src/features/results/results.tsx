@@ -3,6 +3,7 @@ import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Hero } from "@/shared/components/hero"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
+import { RunLog } from "@/shared/components/run-log"
 import { Tally } from "@/shared/components/tally"
 import { api, type DeleteResp } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
@@ -109,6 +110,13 @@ export function Results() {
               </div>
             </div>
           )}
+
+          <details open={list.some((r) => r.status === "error")}>
+            <summary className="cursor-pointer text-sm text-muted-foreground">Show the log</summary>
+            <div className="mt-2">
+              <RunLog />
+            </div>
+          </details>
 
           <details>
             <summary className="cursor-pointer text-sm text-muted-foreground">Show every file</summary>

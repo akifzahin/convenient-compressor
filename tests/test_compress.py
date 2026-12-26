@@ -126,3 +126,11 @@ def test_compare_and_tally_after_a_run(api, wait_idle, photos):
     good = [c for c in seen if not c.get("error")]
     assert good and all(c["before"].startswith("data:image/png") and c["after"].startswith("data:image/png") for c in good)
     assert api("/api/compare", {"id": 10**9}).get("error")
+
+
+def test_log_has_this_runs_lines(api, wait_idle, photos):
+    ids = _ids(api, "image", photos)
+    start_and_wait(api, wait_idle, ids)
+    lines = api("/api/log")["lines"]
+    assert any(" done " in line["text"] for line in lines)
+    assert all(line["level"] and line["text"] for line in lines)

@@ -1,5 +1,6 @@
 """Settings, constants and shared state used by every other part (also checks that Pillow is installed)."""
 import logging
+from collections import deque
 import logging.handlers
 import os
 import re
@@ -131,6 +132,7 @@ NEXT_ID = [0]
 JOB = {"running": False, "results": [], "total": 0, "cancel": threading.Event(), "allow_delete": False, "outdir": "", "cur": None, "vpreset": VIDEO_PRESETS["gameplay"], "already": 0,
        "pause": threading.Event(), "gpu": None, "gpu_broken": False, "vkey": "gameplay", "shutdown": False}
 RESERVED = set()
+RECENT = deque(maxlen=500)  # (number, level, text) of the latest log lines, for the Log tab
 LAST_SEEN = [time.time()]
 
 

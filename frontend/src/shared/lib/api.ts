@@ -28,6 +28,7 @@ export interface Cur {
   id: number
   name: string
   pct?: number
+  seconds?: number // time spent on this file so far
 }
 
 export interface StatusResp {
@@ -37,6 +38,8 @@ export interface StatusResp {
   results: ResultItem[]
   cur: Cur | null
   paused: boolean
+  card?: boolean // videos are being encoded on the graphics card
+  card_failed?: boolean
   shutdown?: boolean
   recycled?: Recycled | null
 }

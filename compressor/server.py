@@ -13,7 +13,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
-from .core import APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
+from .core import RECENT, APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
 from .delete import delete_originals
 from .desktop import open_ui
 from .dups import DUP, dup_delete, dup_open, dup_run, open_path
@@ -24,7 +24,7 @@ from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec
 from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
-from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start, db_tally
+from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start, db_tally, last_line
 
 
 MIME = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp"}
@@ -481,6 +481,7 @@ class H(BaseHTTPRequestHandler):
                 RUNS[meta["id"]] = meta
                 settings = body.get("settings") if isinstance(body.get("settings"), dict) else {}
                 meta["db_id"] = db_run_start(settings, len(ids))
+                JOB["log_from"] = last_line()
                 LOG.info("run %s started: %d files, image preset %s, video preset %s, output %s", meta["id"], len(ids),
                          preset, vp[0], outdir or "next to originals")
                 JOB["already"] = 0
@@ -494,12 +495,17 @@ class H(BaseHTTPRequestHandler):
                     res = JOB["results"][since:]
                     done = len(JOB["results"])
                 cur = ITEMS.get(JOB["cur"]) if JOB["cur"] is not None else None
-                cur = {"id": cur["id"], "name": cur["name"], "pct": cur.get("pct", 0)} if cur else None
+                cur = {"id": cur["id"], "name": cur["name"], "pct": cur.get("pct", 0),
+                       "seconds": max(0, time.time() - cur.get("started", time.time()))} if cur else None
                 m = RUNS.get(RUN_ID[0])
                 rep_path = m.get("html_path", "") if (m and not JOB["running"]) else ""
                 return self._json({"running": JOB["running"], "total": JOB["total"], "done": done, "results": res,
                                    "cur": cur, "run": RUN_ID[0], "report": rep_path,
+                                   "card": bool(JOB["gpu"]) and not JOB["gpu_broken"], "card_failed": bool(JOB.get("gpu_broken")),
                                    "already": JOB["already"], "paused": JOB["pause"].is_set(), "shutdown": JOB["shutdown"], "recycled": JOB.get("recycled")})
+            if path == "/api/log":  # the lines of the current (or last) run
+                start = JOB.get("log_from", 0)
+                return self._json({"lines": [{"level": level, "text": text} for n, level, text in list(RECENT) if n > start]})
             if path == "/api/pause":
                 if not JOB["running"]:
                     return self._json({"paused": False})

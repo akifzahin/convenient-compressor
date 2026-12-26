@@ -188,3 +188,19 @@ def test_similar_photos_are_found_and_nothing_is_picked(page, media):
     button(page, "Select all but the best").click()
     expect(page.get_by_role("checkbox", name="Remove beach_copy.jpg")).to_be_checked()
     expect(page.get_by_role("checkbox", name="Remove beach.png")).not_to_be_checked()
+
+
+def test_progress_screen_has_files_and_log(page, media):
+    to_options(page, media)
+    button(page, "Compress now").click()
+    button(page, "Pause").click()
+    expect(page.get_by_text("Paused")).to_be_visible()
+    expect(page.get_by_text("freed up so far")).to_be_visible()
+    page.get_by_role("tab", name=re.compile("^Log")).click()
+    expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("run "), timeout=30000)
+    expect(button(page, "Copy")).to_be_enabled()
+    page.get_by_role("tab", name="Files").click()
+    button(page, "Resume").click()
+    expect(page.get_by_text("Squeezed.")).to_be_visible(timeout=240000)
+    page.get_by_text("Show the log").click()
+    expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("done "))
