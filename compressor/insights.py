@@ -88,6 +88,8 @@ def start(height, fps):
                 for item, result in zip(files, ex.map(lambda f: one(f, height, fps), files)):
                     out[item["id"]] = result
                     SAV["done"] = len(out)
+                    if len(out) % 500 == 0:
+                        db_commit()  # closing the app part way keeps what was already read
             db_commit()
         except Exception as e:  # noqa
             LOG.warning("could not work out the savings: %s", e, exc_info=True)

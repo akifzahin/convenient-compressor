@@ -115,9 +115,14 @@ def find_ffmpeg():
         if pf:
             cands.append(os.path.join(pf, "ffmpeg", "bin", "ffmpeg.exe"))
     for c in cands:
-        if c and os.path.isfile(c):
+        if c and os.path.isfile(c) and (c == ff_custom() or ff_usable(c)):
             return c
     return ""
+
+
+def ff_usable(ff):
+    """Some programs ship a cut-down FFmpeg (Anaconda, for one) that can't make H.264 or H.265: don't use those."""
+    return {"libx264", "libx265"} <= ff_encoders(ff)
 
 
 def ff_run(ff, args, timeout=30):

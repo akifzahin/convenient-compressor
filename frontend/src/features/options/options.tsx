@@ -192,7 +192,7 @@ export function Options() {
 
           {totals.videos > 0 && ff && !ff.path && (
             <div className="rounded-lg bg-[var(--warning-bg)] p-3 text-sm">
-              {ff.handbrake ? "FFmpeg isn't installed, so HandBrake will be used (slower, bigger files). " : "Videos need FFmpeg and will be skipped without it. "}
+              {ff.handbrake ? "No working FFmpeg was found, so HandBrake will be used (slower, bigger files). " : "Videos need FFmpeg and will be skipped without it. "}
               <button className="font-semibold underline" onClick={() => patch({ step: "setup" })}>
                 Set up FFmpeg
               </button>

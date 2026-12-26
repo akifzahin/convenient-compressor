@@ -114,7 +114,7 @@ export function Setup() {
                 ? "Checking..."
                 : ready
                   ? `Ready, version ${ff?.version ?? ""}`
-                  : "Not found. It is a free, trusted tool, needed only for videos (one download, kept for next time)."
+                  : "No working copy found. It is a free, trusted tool, needed only for videos (one download, kept for next time)."
             }
           />
           <Row

@@ -1,4 +1,5 @@
 """Small pure-function tests: no server, no files."""
+import os
 import pytest
 from conftest import S
 
@@ -92,3 +93,23 @@ def test_savings_guess_tells_bloated_from_efficient():
     assert insights.video_saving(info, 600 * 4_000_000 // 8, height=480)[1] == "worth"  # a smaller picture needs less
     assert insights.video_saving({}, 1000) == (400, "worth")
     assert insights.image_saving("a.heic", 10**6) == (0, "efficient")
+
+
+def test_a_cut_down_ffmpeg_is_passed_over(monkeypatch, tmp_path):
+    from compressor import ffmpeg
+
+    exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    cut_down, full = str(tmp_path / "anaconda" / exe), str(tmp_path / "data" / "ffmpeg" / exe)
+    for p in (cut_down, full):
+        os.makedirs(os.path.dirname(p))
+        open(p, "w").close()
+    monkeypatch.setattr(ffmpeg, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(ffmpeg, "APP_DIR", str(tmp_path / "app"))
+    monkeypatch.setattr(ffmpeg, "ff_custom", lambda: "")
+    monkeypatch.setattr(ffmpeg.shutil, "which", lambda name: cut_down)
+    monkeypatch.setattr(ffmpeg, "ff_encoders", lambda ff: {"libx264", "libx265"} if ff == full else {"mpeg4"})
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "none"))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "none"))
+    assert ffmpeg.find_ffmpeg() == full
+    os.remove(full)
+    assert ffmpeg.find_ffmpeg() == ""
