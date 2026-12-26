@@ -14,16 +14,29 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from compressor.core import VIDEO_EXTS  # noqa: E402
-from compressor.ffmpeg import _run_ff, card_can_resize, ff_cmd, ff_gpu_ok, find_ffmpeg  # noqa: E402
+from compressor.ffmpeg import _run_ff, card_can_resize, ff_cmd, ff_encoders, ff_gpu_ok, ff_run, ff_version, find_ffmpeg  # noqa: E402
 from compressor.probe import probe_video  # noqa: E402
 
 SECONDS = 60
 
 
+def explain(ff):
+    """Says why the graphics card test failed, with FFmpeg's own words."""
+    print("FFmpeg could not use the graphics card.")
+    print("FFmpeg used: %s (%s)" % (ff, ff_version(ff)))
+    if "hevc_nvenc" not in ff_encoders(ff):
+        return print("This FFmpeg was built without graphics card support.")
+    r = ff_run(ff, ["-f", "lavfi", "-i", "color=c=black:s=640x360:d=0.2:r=10", "-c:v", "hevc_nvenc", "-f", "null", "-"], timeout=40)
+    print("What it said:")
+    print("\n".join(r.stderr.decode("utf-8", "replace").strip().splitlines()[-12:]))
+
+
 def main():
     ff = find_ffmpeg()
-    if not ff or not ff_gpu_ok(ff):
-        return print("This test needs FFmpeg and a supported graphics card.")
+    if not ff:
+        return print("FFmpeg was not found. Open the app once and set it up, then run this again.")
+    if not ff_gpu_ok(ff):
+        return explain(ff)
     folder = (sys.argv[1] if len(sys.argv) > 1 else input("Folder with videos: ")).strip().strip('"')
     found = []
     for root, _, names in os.walk(folder):
