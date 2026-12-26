@@ -25,7 +25,7 @@ def explain(ff):
     print("FFmpeg could not use the graphics card.")
     print("FFmpeg used: %s (%s)" % (ff, ff_version(ff)))
     if "hevc_nvenc" not in ff_encoders(ff):
-        return print("This FFmpeg was built without graphics card support.")
+        return print("This FFmpeg was built without graphics card support. In the app, open Options, then Videos, and get the full FFmpeg.")
     r = ff_run(ff, ["-f", "lavfi", "-i", "color=c=black:s=640x360:d=0.2:r=10", "-c:v", "hevc_nvenc", "-f", "null", "-"], timeout=40)
     print("What it said:")
     print("\n".join(r.stderr.decode("utf-8", "replace").strip().splitlines()[-12:]))

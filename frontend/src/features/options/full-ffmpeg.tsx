@@ -3,9 +3,9 @@ import { Button } from "@/shared/ui/button"
 import { api, sleep, type FFInfo, type FFStatus } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
-// Shown when the installed FFmpeg has no AV1 encoder: replaces it with the full build.
+// Shown when the installed FFmpeg lacks AV1 or graphics card support: replaces it with the full build.
 export function FullFFmpeg() {
-  const { patch } = useApp()
+  const { ff, patch } = useApp()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState("")
 
@@ -23,8 +23,8 @@ export function FullFFmpeg() {
       setMsg("That didn't work: " + s.error)
     } else {
       const ff = await api<FFInfo>("/api/ffinfo", { gpu: true })
-      patch({ ff })
-      setMsg(ff.av1 ? "" : "Downloaded, but the app is still using your other FFmpeg.")
+      patch(ff.gpu ? { ff, vspeed: "gpu" } : { ff })
+      setMsg(ff.av1 && !ff.limited ? "" : "Downloaded, but the app is still using your other FFmpeg.")
     }
     setBusy(false)
   }
@@ -32,7 +32,7 @@ export function FullFFmpeg() {
   return (
     <div className="space-y-1">
       <Button variant="outline" size="sm" disabled={busy} onClick={() => void get()}>
-        Get the full FFmpeg to use AV1
+        {ff?.limited ? "Get the full FFmpeg to use your graphics card" : "Get the full FFmpeg to use AV1"}
       </Button>
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
     </div>

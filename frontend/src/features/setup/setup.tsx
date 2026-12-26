@@ -123,7 +123,9 @@ export function Setup() {
             detail={
               ff?.gpu
                 ? "Graphics card found. Fast video mode is available."
-                : ready
+                : ff?.limited
+                  ? "Your FFmpeg can't use the graphics card. You can get the full version on the Options page."
+                  : ready
                   ? "No supported graphics card detected. Videos will use the processor (slower, smaller files)."
                   : "Checked once FFmpeg is ready."
             }

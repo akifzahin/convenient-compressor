@@ -554,6 +554,8 @@ class H(BaseHTTPRequestHandler):
                 out = {"path": ff, "handbrake": find_handbrake(), "version": ff_version(ff) if ff else "",
                        "x265": ("libx265" in ff_encoders(ff)) if ff else False}
                 out["av1"] = bool(ff) and "libsvtav1" in ff_encoders(ff)
+                # the PC has a card, but this FFmpeg (often one that came with other software) can't use it
+                out["limited"] = bool(ff) and bool(shutil.which("nvidia-smi")) and "hevc_nvenc" not in ff_encoders(ff)
                 if ff and body.get("gpu"):
                     out["gpu"] = ff_gpu_ok(ff)
                 return self._json(out)

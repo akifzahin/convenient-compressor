@@ -102,7 +102,7 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
     {
       value: "gpu",
       title: "Fast",
-      hint: ff?.gpu ? "Uses your graphics card" : ff?.gpu === undefined ? "Checking your graphics card..." : "Needs a graphics card (not found)",
+      hint: ff?.gpu ? "Uses your graphics card" : ff?.gpu === undefined ? "Checking your graphics card..." : ff.limited ? "Needs the full version of FFmpeg" : "Needs a graphics card (not found)",
       disabled: !ff?.gpu,
     },
     { value: "cpu", title: "Smaller files", hint: "Processor, medium speed" },
@@ -173,7 +173,7 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
           <Pick label="Sound" list={AUDIO} value={vaudio} onChange={(v) => patch({ vaudio: v })} />
           <h3 className="pt-1 font-semibold">Save videos as</h3>
           <ChoiceCards options={codecs} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
-          {ff?.path && ff.av1 === false && <FullFFmpeg />}
+          {ff?.path && (ff.av1 === false || ff.limited) && <FullFFmpeg />}
           <h3 className="pt-1 font-semibold">Speed</h3>
           <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
           <label className="flex items-start gap-2.5 text-sm">
