@@ -4,6 +4,8 @@ Run by .github/workflows/screenshots.yml. Needs a built frontend, FFmpeg, Pillow
 """
 import os
 import random
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHECK = os.path.join(ROOT, "ui-check")  # extra pictures for checking the screens; not kept in the repository
 OUT = os.path.join(ROOT, "docs", "screenshots")
 URL = "http://127.0.0.1:8765/"
 random.seed(7)
@@ -48,6 +51,13 @@ def make_files(base):
         p = os.path.join(real, "photo_%02d.png" % (n + 1))
         scene(p)
         stamp(p)
+    for n in (1, 2):  # an exact copy and a smaller re-save, so Find copies has something to show
+        src = os.path.join(real, "photo_%02d.png" % n)
+        if n == 1:
+            shutil.copy2(src, os.path.join(real, "photo_01 copy.png"))
+        else:
+            Image.open(src).resize((960, 540)).save(os.path.join(real, "photo_02 small.jpg"), quality=85)
+            stamp(os.path.join(real, "photo_02 small.jpg"))
     for n in range(2):
         p = os.path.join(real, "clip_%d.mp4" % (n + 1))
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30",
@@ -82,6 +92,7 @@ REAL_ONLY = """() => {
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    os.makedirs(CHECK, exist_ok=True)
     work = tempfile.mkdtemp(prefix="cc_shots_")
     files = make_files(os.path.join(work, "My media"))
     env = dict(os.environ, CC_DEV="1", CC_DATA_DIR=os.path.join(work, "data"))
@@ -96,6 +107,14 @@ def main():
                 time.sleep(1.5)  # let animations finish
                 page.screenshot(path=os.path.join(OUT, name + ".png"))
 
+            def check(name, locator=None):
+                time.sleep(1.5)
+                path = os.path.join(CHECK, name + ".png")
+                if locator is None:
+                    page.screenshot(path=path, full_page=True)
+                else:
+                    locator.screenshot(path=path)
+
             page.goto(URL)
             page.wait_for_load_state("networkidle")
             shot("welcome")
@@ -103,14 +122,34 @@ def main():
             page.reload()
             page.get_by_text("Here's what we found").wait_for()
             shot("report")
+            page.get_by_role("button", name="Find copies", exact=True).click()
+            page.get_by_text("Exact copy").first.wait_for(timeout=120000)
+            check("find-copies", page.locator("section", has=page.get_by_role("heading", name="Find copies")))
+            page.get_by_role("button", name=re.compile(r": \d+ files?, ")).first.click()
+            check("calendar", page.locator("section", has=page.get_by_role("heading", name="Your files by day")))
+            check("report-full")
             page.evaluate(REAL_ONLY)
             page.reload()
             page.get_by_role("button", name="Compress now").wait_for()
             page.wait_for_function("!document.body.innerText.includes('Working it out')", timeout=180000)
             shot("options")
+            page.get_by_role("button", name="Show me").click()
+            page.get_by_role("slider", name=re.compile("Drag to compare")).wait_for(timeout=60000)
+            page.get_by_role("button", name=re.compile("^Videos")).click()
+            check("options-full")
             page.get_by_role("button", name="Compress now").click()
-            page.get_by_text("Squeezed.").wait_for(timeout=300000)
+            page.get_by_role("button", name="Pause").click()
+            page.get_by_role("img", name=re.compile("^Squeezing ")).wait_for(timeout=60000)
+            check("compressing")
+            page.get_by_role("button", name="Resume").click()
+            page.get_by_text("Compression complete").wait_for(timeout=300000)
             shot("done")
+            check("done-full")
+            page.get_by_text("Show every file").click()
+            page.get_by_role("button", name="clip_1.mp4", exact=True).click()
+            page.get_by_role("dialog").locator("video, button:has-text('Open in my video player')").first.wait_for()
+            time.sleep(1)
+            page.screenshot(path=os.path.join(CHECK, "viewer.png"))
             browser.close()
     finally:
         app.terminate()
