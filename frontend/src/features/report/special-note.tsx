@@ -22,12 +22,14 @@ export function SpecialNote({ items }: { items: Item[] }) {
 
   useEffect(() => {
     let alive = true
+    useApp.setState({ hdrFound: -1 })
     void (async () => {
       const ids = items.map((i) => i.id)
       while (alive) {
         const s = await api<Special>("/api/special", { ids })
         if (!alive) return
         setFound(s)
+        if (!s.running) useApp.setState({ hdrFound: s.hdr })
         if (!s.running) return
         await sleep(1000)
       }
@@ -38,27 +40,28 @@ export function SpecialNote({ items }: { items: Item[] }) {
   }, [items])
 
   if (!found) return null
-  const parts = [
-    found.ultra ? count(found.ultra, "Ultra HDR photo", "Ultra HDR photos") : "",
-    found.motion ? count(found.motion, "Motion Photo", "Motion Photos") : "",
-    found.hdr ? count(found.hdr, "HDR video", "HDR videos") : "",
-  ].filter(Boolean)
-  if (!parts.length) {
-    return found.running ? (
+  if (found.running) {
+    return (
       <div className="mt-4 space-y-2">
         <p className="text-sm text-muted-foreground">
           Checking for special phone photos and HDR videos: {found.done.toLocaleString()} of {found.total.toLocaleString()}
         </p>
         <Progress value={found.total ? (found.done / found.total) * 100 : null} className="h-2" />
       </div>
-    ) : null
+    )
   }
+  const parts = [
+    found.ultra ? count(found.ultra, "Ultra HDR photo", "Ultra HDR photos") : "",
+    found.motion ? count(found.motion, "Motion Photo", "Motion Photos") : "",
+    found.hdr ? count(found.hdr, "HDR video", "HDR videos") : "",
+  ].filter(Boolean)
+  if (!parts.length) return null
   return (
     <div className="mt-4 flex gap-3 rounded-lg bg-[var(--warning-bg)] p-4 text-sm">
       <TriangleAlert className="size-5 shrink-0" />
       <p>
         <span className="font-semibold">
-          {parts.join(", ")} {found.running ? "found so far" : "found"}.
+          {parts.join(", ")} found.
         </span>{" "}
         {protect
           ? "These will be skipped so their glow, motion or colours are not lost. You can change this on the next screen."

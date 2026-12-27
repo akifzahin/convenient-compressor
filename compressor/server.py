@@ -221,6 +221,20 @@ SC = {"state": "idle", "images": 0, "videos": 0, "bytes": 0, "folder": "", "stat
       "t0": 0.0, "t1": 0.0, "cancel": threading.Event()}
 
 
+def make_dir(parent, name):
+    """A new folder inside parent, for the in-app folder browser."""
+    name = str(name or "").strip()
+    if not parent or not os.path.isdir(parent):
+        raise ValueError("Open a folder first.")
+    if not name or name in (".", "..") or name.endswith(".") or any(c in name for c in '<>:"/\\|?*'):
+        raise ValueError("That name can't be used for a folder.")
+    p = os.path.join(os.path.abspath(parent), name)
+    if os.path.exists(p):
+        raise ValueError("Something with that name is already there.")
+    os.mkdir(p)
+    return {"path": p}
+
+
 def scan_args(body):
     want = body.get("kind")
     kinds = ("image", "video") if want == "both" else ("video",) if want == "video" else ("image",)
@@ -560,6 +574,11 @@ class H(BaseHTTPRequestHandler):
                 try:
                     return self._json(list_dir(body.get("path")))
                 except ValueError as e:
+                    return self._json({"error": str(e)})
+            if path == "/api/mkdir":
+                try:
+                    return self._json(make_dir(body.get("path"), body.get("name")))
+                except (ValueError, OSError) as e:
                     return self._json({"error": str(e)})
             if path == "/api/settings":
                 try:

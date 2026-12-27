@@ -33,6 +33,7 @@ export function Options() {
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [estPct, setEstPct] = useState<number | null>(null)
+  const [videoEst, setVideoEst] = useState<{ crf: number; before: number; after: number } | null>(null) // the last measured one
   const [msg, setMsg] = useState("")
   const [busy, setBusy] = useState(false)
 
@@ -101,6 +102,8 @@ export function Options() {
             seconds = seconds === null || part.seconds == null ? null : seconds + part.seconds
           }
         }
+        const v = s.result.videos
+        if (v) setVideoEst({ crf: video.crf, before: v.bytes, after: v.after })
         setEst({ before, after, seconds, guess: s.result.videos?.how === "guess", problem: s.result.videos?.error })
         return
       }
@@ -207,7 +210,7 @@ export function Options() {
           )}
 
           <PreviewSlider list={list} />
-          <FineTune photos={totals.photos > 0} videos={totals.videos > 0} onBrowse={() => setBrowse(true)} />
+          <FineTune photos={totals.photos > 0} videos={totals.videos > 0} videoEst={videoEst} onBrowse={() => setBrowse(true)} />
         </div>
 
         <aside className="lg:sticky lg:top-6 lg:self-start">

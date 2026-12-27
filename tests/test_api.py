@@ -162,3 +162,10 @@ def test_thumb_of_a_scanned_photo(api, photos):
     items = api("/api/scan", {"kind": "image", "folders": [photos], "recursive": True})["items"]
     assert api("/api/thumb", {"id": items[0]["id"]})["src"].startswith("data:image/jpeg;base64,")
     assert api("/api/thumb", {"id": 999999})["src"] == ""
+
+
+def test_new_folder_for_the_browser(api, tmp_path):
+    made = api("/api/mkdir", {"path": str(tmp_path), "name": "Compressed"})["path"]
+    assert made == str(tmp_path / "Compressed") and (tmp_path / "Compressed").is_dir()
+    for bad in ("", "..", "a/b", "Compressed"):
+        assert api("/api/mkdir", {"path": str(tmp_path), "name": bad}).get("error")

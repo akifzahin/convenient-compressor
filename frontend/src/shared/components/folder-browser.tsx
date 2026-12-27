@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { ChevronLeft, FileVideo, Folder, HardDrive, Image as ImageIcon, Loader2, X } from "lucide-react"
+import { ChevronLeft, FileVideo, Folder, FolderPlus, HardDrive, Image as ImageIcon, Loader2, X } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { api, type DirList } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
@@ -32,6 +32,7 @@ export function FolderBrowser({
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<Filter>("all")
   const [picked, setPicked] = useState<string[]>([])
+  const [naming, setNaming] = useState<string | null>(null) // the new folder's name while it is being typed
 
   const open = useCallback(async (p: string) => {
     setLoading(true)
@@ -42,6 +43,7 @@ export function FolderBrowser({
       return
     }
     setErr("")
+    setNaming(null)
     setPicked([])
     setData(r)
   }, [])
@@ -57,6 +59,12 @@ export function FolderBrowser({
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [onClose])
+
+  const create = async () => {
+    const r = await api<{ path?: string; error?: string }>("/api/mkdir", { path: data?.path, name: naming })
+    if (r.path) await open(r.path)
+    else setErr(r.error ?? "Couldn't make that folder.")
+  }
 
   const atRoots = data !== null && data.path === ""
   const fileMode = onPickFiles !== undefined
@@ -135,6 +143,39 @@ export function FolderBrowser({
             </p>
           )}
         </div>
+
+        {!atRoots && data && (
+          <div className="flex gap-2 border-t px-4 py-2">
+            {naming === null ? (
+              <Button variant="ghost" size="sm" onClick={() => setNaming("")}>
+                <FolderPlus /> New folder
+              </Button>
+            ) : (
+              <form
+                className="flex flex-1 gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void create()
+                }}
+              >
+                <input
+                  autoFocus
+                  value={naming}
+                  onChange={(e) => setNaming(e.target.value)}
+                  placeholder="Name of the new folder"
+                  aria-label="Name of the new folder"
+                  className="min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-sm"
+                />
+                <Button type="submit" size="sm" disabled={!naming.trim()}>
+                  Create
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setNaming(null)}>
+                  Cancel
+                </Button>
+              </form>
+            )}
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-3 border-t p-4">
           <span className="text-sm text-muted-foreground">

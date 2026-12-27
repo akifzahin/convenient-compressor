@@ -81,7 +81,7 @@ function tilesOf(view: View): Tile[] {
   } else if (files.length) {
     out.push({ id: "files", name: "Files not in a subfolder", bytes: bytesOf(files), entries: files, into: null, mixed: true })
   }
-  out.sort((a, b) => b.bytes - a.bytes)
+  out.sort((a, b) => Number(!!a.mixed) - Number(!!b.mixed) || b.bytes - a.bytes)
   if (out.length <= TOP + 1) return out
   const rest = out.slice(TOP)
   const entries = rest.flatMap((t) => t.entries)
@@ -158,7 +158,7 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
                 className={cn(
                   "pop-in block h-full w-full overflow-hidden rounded-lg p-2.5 text-left transition hover:brightness-110",
                   on && "ring-4 ring-foreground ring-inset",
-                  t.mixed && "bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_8px,var(--card)_8px_16px)] ring-1 ring-border",
+                  t.mixed && "bg-muted ring-1 ring-border",
                 )}
                 style={t.mixed ? undefined : { background: c.bg, color: c.fg }}
               >
@@ -184,7 +184,7 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
             {s.label}
           </span>
         ))}
-        <span>Striped: many small things together</span>
+        <span>Grey: many small things together</span>
       </div>
 
       <div className="mt-3 flex min-h-12 flex-wrap items-center justify-between gap-3 rounded-xl bg-muted px-4 py-2.5" aria-live="polite">

@@ -14,8 +14,8 @@ function worst(areas: number[], side: number): number {
 }
 
 // Treemap layout: turns values into rectangles that fill the box, kept as close to squares as possible.
-export function squarify<T extends { value: number }>(items: T[], box: Rect): (T & Rect)[] {
-  const list = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value)
+export function squarify<T extends { value: number; mixed?: boolean }>(items: T[], box: Rect): (T & Rect)[] {
+  const list = items.filter((i) => i.value > 0).sort((a, b) => Number(!!a.mixed) - Number(!!b.mixed) || b.value - a.value) // grouped small things go last
   const total = list.reduce((s, i) => s + i.value, 0)
   const out: (T & Rect)[] = []
   if (!total || box.w <= 0 || box.h <= 0) return out

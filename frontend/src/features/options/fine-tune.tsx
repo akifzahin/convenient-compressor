@@ -1,3 +1,4 @@
+import { fmt } from "@/shared/lib/format"
 import { useState, type ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
 import { Button } from "@/shared/ui/button"
@@ -91,8 +92,18 @@ function Row({ name, summary, open, onToggle, children }: { name: string; summar
 }
 
 // Every detail, one row each. A row shows what is chosen now and opens when clicked.
-export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos: boolean; onBrowse: () => void }) {
-  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, skipEff, patch } = useApp()
+export function FineTune({
+  photos,
+  videos,
+  videoEst,
+  onBrowse,
+}: {
+  photos: boolean
+  videos: boolean
+  videoEst: { crf: number; before: number; after: number } | null
+  onBrowse: () => void
+}) {
+  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, skipEff, hdrFound, patch } = useApp()
   const [open, setOpen] = useState("")
   const toggle = (name: string) => () => setOpen(open === name ? "" : name)
   const title = <T extends string>(list: Opt<T>[], v: T) => list.find((o) => o.value === v)?.title ?? v
@@ -110,6 +121,8 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
   ]
   const codecs = VCODECS.map((c) => (c.value === "av1" && !ff?.av1 ? { ...c, hint: "Needs the full version of FFmpeg", disabled: true } : c))
 
+  // Follows the slider at once: 6 steps of this number is about half or double the size. A real test follows.
+  const videoSize = videoEst ? Math.min(videoEst.before, videoEst.after * 2 ** ((videoEst.crf - vq) / 6)) : null
   const protectBox = (what: string) => (
     <label className="flex items-start gap-2.5 text-sm">
       <Checkbox className="mt-0.5" checked={protect} onCheckedChange={(v) => patch({ protect: v === true })} />
@@ -170,17 +183,34 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
               <span>Better picture</span>
             </span>
           </label>
+          <p className="text-sm" aria-live="polite">
+            {videoEst && videoSize !== null ? (
+              <>
+                Videos would come to about <span className="font-semibold text-data">{fmt(videoSize)}</span> (now {fmt(videoEst.before)}).
+              </>
+            ) : (
+              <span className="text-muted-foreground">Working out the size...</span>
+            )}
+          </p>
           <Pick label="Sound" list={AUDIO} value={vaudio} onChange={(v) => patch({ vaudio: v })} />
           <h3 className="pt-1 font-semibold">Save videos as</h3>
           <ChoiceCards options={codecs} value={vcodec} onChange={(v) => patch({ vcodec: v })} />
           {ff?.path && (ff.av1 === false || ff.limited) && <FullFFmpeg />}
           <h3 className="pt-1 font-semibold">Speed</h3>
           <ChoiceCards options={speeds} value={vspeed} onChange={(v) => patch({ vspeed: v })} />
-          <label className="flex items-start gap-2.5 text-sm">
-            <Checkbox className="mt-0.5" checked={skipEff} onCheckedChange={(v) => patch({ skipEff: v === true })} />
-            <span>Skip videos that are already small for their length</span>
-          </label>
-          {protectBox("Skip HDR videos, so their colours are not washed out")}
+          {hdrFound !== 0 &&
+            protectBox(
+              hdrFound > 0
+                ? `Skip the ${hdrFound.toLocaleString()} HDR video${hdrFound === 1 ? "" : "s"}, so their colours are not washed out`
+                : "Skip HDR videos, so their colours are not washed out",
+            )}
+          <details>
+            <summary className="cursor-pointer text-sm text-muted-foreground">Advanced</summary>
+            <label className="mt-2 flex items-start gap-2.5 text-sm">
+              <Checkbox className="mt-0.5" checked={skipEff} onCheckedChange={(v) => patch({ skipEff: v === true })} />
+              <span>Skip videos that are already small for their length</span>
+            </label>
+          </details>
         </Row>
       )}
       <Row

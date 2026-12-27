@@ -113,6 +113,10 @@ def test_save_to_another_folder(page, media, tmp_path):
     to_options(page, media)
     open_row(page, "Save to")
     card(page, "A folder I pick").click()
+    button(page, "Choose").click()
+    page.get_by_role("button", name=re.compile("^(/|Drive )")).first.click()
+    expect(button(page, "New folder")).to_be_visible()
+    button(page, "Cancel").click()
     page.get_by_placeholder("Folder for the smaller copies").fill(str(out))
     expect(page.get_by_role("checkbox", name=re.compile("^Copy the files that aren't compressed"))).to_be_checked()
     compress(page)
@@ -156,9 +160,7 @@ def test_report_ranks_by_savings(page, media):
     button(page, "Continue").click()
     expect(page.get_by_text("What's worth compressing")).to_be_visible(timeout=90000)
     expect(page.get_by_text(re.compile("You could free about"))).to_be_visible(timeout=60000)
-    expect(page.get_by_text(re.compile("^saves ~")).first).to_be_visible()
-    button(page, "Biggest").click()
-    expect(page.get_by_text(re.compile("^saves ~"))).to_have_count(0)
+    expect(page.get_by_text(re.compile("→ about ")).first).to_be_visible()
 
 
 def test_stop_after_and_skip_are_offered(page, media):
@@ -166,6 +168,8 @@ def test_stop_after_and_skip_are_offered(page, media):
     page.get_by_label("Stop after").select_option(label="8 hours")
     expect(page.get_by_text("Biggest savings go first.", exact=False)).to_be_visible()
     open_row(page, "Videos")
+    expect(page.get_by_text(re.compile("Videos would come to about"))).to_be_visible(timeout=90000)
+    page.get_by_text("Advanced").click()
     expect(page.get_by_role("checkbox", name="Skip videos that are already small for their length")).to_be_checked()
     compress(page)
 
