@@ -150,3 +150,9 @@ def test_duplicates_from_scanned_items(api, tmp_path):
     assert st["state"] == "done" and st["ngroups"] == 1
     assert len(st["groups"][0]["files"]) == 2 and st["wasted"] == 500
     assert "stage" in st and "bytes" in st and "elapsed" in st
+
+
+def test_thumb_of_a_scanned_photo(api, photos):
+    items = api("/api/scan", {"kind": "image", "folders": [photos], "recursive": True})["items"]
+    assert api("/api/thumb", {"id": items[0]["id"]})["src"].startswith("data:image/jpeg;base64,")
+    assert api("/api/thumb", {"id": 999999})["src"] == ""

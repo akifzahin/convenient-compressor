@@ -138,3 +138,15 @@
 @media (prefers-reduced-motion: reduce) {
   .slide-bar { animation: none; width: 100%; opacity: 0.6; }
 }
+
+/* Compress screen: the picture is pressed smaller between two plates. */
+@keyframes squeeze-pic { 0%, 12% { transform: scale(1); } 70%, 100% { transform: scale(0.56); } }
+@keyframes plate-top { 0%, 12% { transform: translateY(0); } 70%, 100% { transform: translateY(30px); } }
+@keyframes plate-bottom { 0%, 12% { transform: translateY(0); } 70%, 100% { transform: translateY(-30px); } }
+.squeeze-pic { animation: squeeze-pic 1.4s ease-in-out forwards; }
+.plate-top { animation: plate-top 1.4s ease-in-out forwards; }
+.plate-bottom { animation: plate-bottom 1.4s ease-in-out forwards; }
+.squeeze-loop .squeeze-pic, .squeeze-loop .plate-top, .squeeze-loop .plate-bottom { animation-iteration-count: infinite; animation-direction: alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .squeeze-pic, .plate-top, .plate-bottom { animation: none; }
+}

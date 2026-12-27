@@ -4,7 +4,7 @@ import { fmt } from "@/shared/lib/format"
 
 const SHOW = 60
 
-function Row({ icon, name, detail, pct }: { icon: React.ReactNode; name: string; detail: string; pct?: number }) {
+function Row({ icon, name, detail }: { icon: React.ReactNode; name: string; detail: string }) {
   return (
     <li className="border-b px-3 py-2 last:border-0">
       <div className="flex items-center gap-3 text-sm">
@@ -16,11 +16,6 @@ function Row({ icon, name, detail, pct }: { icon: React.ReactNode; name: string;
           {detail}
         </span>
       </div>
-      {pct !== undefined && (
-        <div className="mt-1.5 ml-7 h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-data transition-all" style={{ width: pct + "%" }} />
-        </div>
-      )}
     </li>
   )
 }
@@ -38,7 +33,6 @@ export function FileList({ items, done, cur }: { items: Item[]; done: ResultItem
           icon={<Loader2 className="size-4 shrink-0 animate-spin text-data" />}
           name={cur.name}
           detail={`${Math.round(cur.pct ?? 0)}% of ${fmt(current.size)}`}
-          pct={cur.pct ?? 0}
         />
       )}
       {recent.map((r) => {

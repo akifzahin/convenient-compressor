@@ -24,6 +24,7 @@ from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec
 from .images import MAX_SIDES, _inside, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
+from .thumbs import file_thumb
 from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start, db_tally, last_line
 
 
@@ -555,6 +556,9 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/dopen":
                 err = dup_open(body.get("group"), body.get("idx"))
                 return self._json({"error": err} if err else {"ok": True})
+            if path == "/api/thumb":
+                it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
+                return self._json({"src": file_thumb(it["path"], it["kind"]) if it else ""})
             if path == "/api/openfile":
                 it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
                 if not it or not os.path.exists(it["path"]):
