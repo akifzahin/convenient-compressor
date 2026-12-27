@@ -114,7 +114,7 @@ def test_save_to_another_folder(page, media, tmp_path):
     open_row(page, "Save to")
     card(page, "A folder I pick").click()
     button(page, "Choose").click()
-    page.get_by_role("button", name=re.compile("^(/|Drive )")).first.click()
+    X
     expect(button(page, "New folder")).to_be_visible()
     button(page, "Cancel").click()
     page.get_by_placeholder("Folder for the smaller copies").fill(str(out))
