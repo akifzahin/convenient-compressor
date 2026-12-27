@@ -16,9 +16,9 @@ from urllib.parse import unquote, urlparse
 from .core import RECENT, APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
 from .delete import delete_originals
 from .desktop import open_ui
-from .dups import DUP, dup_delete, dup_open, dup_run, open_path
+from .dups import open_path
 from .estimate import QE, quick_est
-from . import insights, similar
+from . import copies, insights
 from .special import special_check
 from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_fixable, ff_gpu_ok, ff_set_custom, ff_too_new, ff_version, ffinstall_run, find_ffmpeg
 from .images import MAX_SIDES, _inside, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
@@ -488,35 +488,20 @@ class H(BaseHTTPRequestHandler):
                 if os.name == "nt":
                     subprocess.run(["shutdown", "/a"], capture_output=True, creationflags=0x08000000)
                 return self._json({"ok": True})
-            if path == "/api/dscan":
-                if DUP["state"] == "running":
-                    return self._json({"error": "already running"})
-                with LOCK:
-                    rows = [{"p": it["path"], "s": it["size"]} for it in ITEMS.values()]
-                if not rows:
-                    return self._json({"error": "Scan your folders first."})
-                DUP.update(state="running", stage=1, done=0, total=0, bytes=0, sets=0, groups=[], error="", t0=time.time(), t1=0.0)
-                DUP["cancel"] = threading.Event()
-                threading.Thread(target=dup_run, args=(rows,), daemon=True).start()
-                return self._json({"ok": True, "v": 2})
-            if path == "/api/dstatus":
-                d = DUP
-                elapsed = round((d["t1"] or time.time()) - d["t0"], 1) if d["t0"] else 0
-                return self._json({"state": d["state"], "phase": d["phase"], "done": d["done"], "total": d["total"],
-                                   "error": d["error"], "wasted": d["wasted"], "files": d["files"],
-                                   "stage": d["stage"], "bytes": d["bytes"], "sets": d["sets"], "elapsed": elapsed,
-                                   "ngroups": len(d["groups"]),
-                                   "groups": d["groups"][:300] if d["state"] == "done" else []})
-            if path == "/api/dcancel":
-                DUP["cancel"].set()
-                return self._json({"ok": True})
-            if path == "/api/ddelete":
+            if path == "/api/copies":
+                if body.get("start") and copies.COPIES["state"] != "running":
+                    with LOCK:
+                        rows = [{"p": it["path"], "s": it["size"], "id": it["id"], "kind": it["kind"]} for it in ITEMS.values()]
+                    if not rows:
+                        return self._json({"error": "Scan your folders first."})
+                    copies.start(rows)
+                if body.get("cancel"):
+                    copies.COPIES["cancel"].set()
+                return self._json(copies.status())
+            if path == "/api/copiesdelete":
                 if JOB["running"]:
                     return self._json({"error": "wait for compression to finish"})
-                return self._json({"results": dup_delete(body.get("remove") or [], bool(body.get("permanent")))})
-            if path == "/api/dopen":
-                err = dup_open(body.get("group"), body.get("idx"))
-                return self._json({"error": err} if err else {"ok": True})
+                return self._json({"results": copies.remove(body.get("remove") or [], bool(body.get("permanent")))})
             if path == "/api/thumb":
                 it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
                 return self._json({"src": file_thumb(it["path"], it["kind"]) if it else ""})
@@ -550,20 +535,6 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": str(e)[:200]})
             if path == "/api/ffstatus":
                 return self._json(dict(FFINST))
-            if path == "/api/similar":
-                if body.get("start") and similar.SIM["state"] != "running":
-                    with LOCK:
-                        paths = [it["path"] for it in ITEMS.values() if it["kind"] == "image"]
-                    similar.SIM["cancel"].clear()
-                    similar.SIM.update(state="running", done=0, total=len(paths), groups=[])
-                    threading.Thread(target=similar.run, args=(paths,), daemon=True).start()
-                if body.get("cancel"):
-                    similar.SIM["cancel"].set()
-                return self._json(similar.status())
-            if path == "/api/simthumb":
-                return self._json({"src": similar.thumb(body.get("group"), body.get("idx"))})
-            if path == "/api/simdelete":
-                return self._json({"results": similar.remove(body.get("remove") or [])})
             if path == "/api/tally":
                 return self._json(db_tally())
             if path == "/api/savings":

@@ -1,6 +1,4 @@
 """Finds photos that look alike (bursts, resized or re-saved copies), for the person to pick from."""
-import base64
-import io
 import json
 import os
 import threading
@@ -9,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import ImageOps
 
 from .core import Image, LOG
-from .delete import recycle
 from .state import DB_LOCK, db, db_commit, fkey
 
 SIM = {"state": "idle", "done": 0, "total": 0, "groups": [], "error": "", "cancel": threading.Event()}
@@ -61,11 +58,15 @@ def alike(a, b):
             and all(abs(x - y) <= 20 for x, y in zip(a[1], b[1])))
 
 
+EDGES = (0, 11, 22, 33, 44, 54, 64)
+
+
 def group(prints):
     """prints = [(fingerprint, file)]. Every member of a group looks like its first one, so groups can't drift."""
     groups, buckets = [], {}
     for fp, f in prints:
-        bands = [(n, fp[0] >> (8 * n) & 255) for n in range(8)]  # near hashes always share at least one byte
+        # hashes that differ in at most 5 bits always share one of 6 pieces; longer pieces mean far fewer to compare
+        bands = [(n, fp[0] >> EDGES[n] & ((1 << (EDGES[n + 1] - EDGES[n])) - 1)) for n in range(6)]
         found = next((g for band in bands for g in buckets.get(band, ()) if alike(groups[g][0][0], fp)), None)
         if found is None:
             for band in bands:
@@ -109,72 +110,3 @@ def run(paths):
     except Exception as e:  # noqa
         LOG.exception("similar photo search failed")
         s.update(state="error", error=str(e)[:200])
-
-
-def _file(gid, idx):
-    try:
-        return SIM["groups"][int(gid)]["files"][int(idx)]
-    except Exception:  # noqa
-        return None
-
-
-def thumb(gid, idx):
-    """A small picture of one file from the last search, as a data address."""
-    f = _file(gid, idx)
-    if not f or f.get("gone"):
-        return ""
-    try:
-        with Image.open(f["p"]) as im:
-            im.draft("RGB", (480, 480))
-            small = ImageOps.exif_transpose(im).convert("RGB")
-        small.thumbnail((320, 320))
-    except Exception:  # noqa
-        return ""
-    buf = io.BytesIO()
-    small.save(buf, "JPEG", quality=80)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def remove(pairs):
-    """Moves the picked files to the Recycle Bin. At least one of every group stays, and changed files are kept."""
-    picked = {}
-    for pair in pairs:
-        try:
-            picked.setdefault(int(pair[0]), set()).add(int(pair[1]))
-        except Exception:  # noqa
-            continue
-
-    def unchanged(f):
-        try:
-            st = os.stat(f["p"])
-        except OSError:
-            return False
-        return st.st_size == f["size"] and st.st_mtime_ns == f["ns"]
-
-    out = []
-    for gid, idxs in picked.items():
-        if not 0 <= gid < len(SIM["groups"]):
-            continue
-        files = SIM["groups"][gid]["files"]
-        if not any(i not in idxs and not f.get("gone") and unchanged(f) for i, f in enumerate(files)):
-            out.append({"group": gid, "ok": False, "msg": "one has to stay, so nothing was removed from this set"})
-            continue
-        for i in sorted(idxs):
-            f = _file(gid, i) if i >= 0 else None
-            if not f or f.get("gone"):
-                continue
-            try:
-                if not unchanged(f):
-                    raise RuntimeError("changed since the search, so it was kept")
-                recycle(f["p"])
-                f["gone"] = True
-                out.append({"group": gid, "idx": i, "ok": True, "size": f["size"]})
-            except Exception as e:  # noqa
-                out.append({"group": gid, "idx": i, "ok": False, "msg": str(e)[:160]})
-    return out
-
-
-def status():
-    done = SIM["state"] == "done"
-    return {"state": SIM["state"], "done": SIM["done"], "total": SIM["total"], "error": SIM["error"],
-            "groups": SIM["groups"][:200] if done else [], "ngroups": len(SIM["groups"]) if done else 0}

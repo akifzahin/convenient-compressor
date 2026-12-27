@@ -23,28 +23,18 @@ def test_defaults_are_sane():
     assert {"gameplay", "balanced", "high", "keep4k"} <= set(S.FF_PRESETS)
 
 
-def test_dup_delete_permanent_removes_the_copy_and_keeps_one(tmp_path):
-    from compressor import dups
+def test_copies_delete_permanent_removes_the_copy_and_keeps_one(tmp_path):
+    from compressor import copies
 
     a, b = tmp_path / "a.bin", tmp_path / "b.bin"
     a.write_bytes(b"x" * 10)
     b.write_bytes(b"x" * 10)
-    files = [{"p": str(p), "ns": p.stat().st_mtime_ns} for p in (a, b)]
-    dups.DUP["groups"] = [{"id": 0, "size": 10, "files": files}]
-    res = dups.dup_delete([[0, 1]], permanent=True)
+    files = [{"p": str(p), "ns": p.stat().st_mtime_ns, "size": 10} for p in (a, b)]
+    copies.COPIES["groups"] = [{"id": 0, "type": "exact", "files": files}]
+    res = copies.remove([[0, 1]], permanent=True)
     assert res[0]["ok"] and not b.exists() and a.exists()
-    res = dups.dup_delete([[0, 0]], permanent=True)
+    res = copies.remove([[0, 0]], permanent=True)
     assert not res[0]["ok"] and a.exists()
-
-
-def test_dup_open_only_opens_files_from_the_scan(tmp_path):
-    from compressor import dups
-
-    dups.DUP["groups"] = [{"id": 0, "size": 1, "files": [{"p": str(tmp_path / "missing.bin"), "ns": 1}, {"p": "x", "ns": 1, "gone": True}]}]
-    assert dups.dup_open(5, 0) == "unknown file"
-    assert dups.dup_open(0, 7) == "unknown file"
-    assert "no longer" in dups.dup_open(0, 0)
-    assert "no longer" in dups.dup_open(0, 1)
 
 
 def test_scan_all_raises_when_cancelled(tmp_path):

@@ -7,7 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from .core import Cancelled, LOCK, LOG
-from .delete import recycle
+from .state import DB_LOCK, db, db_commit, fkey
 
 
 DUP = {"state": "idle", "phase": "", "done": 0, "total": 0, "groups": [], "error": "", "wasted": 0, "files": 0,
@@ -37,6 +37,25 @@ def _hash_full(path):
     return h.hexdigest()
 
 
+def _cached(path, full, work):
+    """A hash remembered from an earlier search, as long as the file has not changed since."""
+    con = db()
+    if con is None:
+        return work()
+    st = os.stat(path)
+    key = (fkey(path), full, st.st_size, st.st_mtime_ns)
+    with DB_LOCK:
+        con.execute("CREATE TABLE IF NOT EXISTS hashes(key TEXT, full INTEGER, size INTEGER, mtime_ns INTEGER, h TEXT,"
+                    " PRIMARY KEY(key, full))")
+        row = con.execute("SELECT h FROM hashes WHERE key=? AND full=? AND size=? AND mtime_ns=?", key).fetchone()
+    if row:
+        return row[0]
+    h = work()
+    with DB_LOCK:
+        con.execute("INSERT OR REPLACE INTO hashes VALUES (?,?,?,?,?)", key + (h,))
+    return h
+
+
 def dup_run(rows):
     d = DUP
     try:
@@ -62,7 +81,7 @@ def dup_run(rows):
             if d["cancel"].is_set():
                 return None
             try:
-                hv = _hash_file(pth, sz)
+                hv = _cached(pth, 0, lambda: _hash_file(pth, sz))
             except OSError:
                 hv = None
             with LOCK:
@@ -87,7 +106,7 @@ def dup_run(rows):
             if d["cancel"].is_set():
                 return None
             try:
-                hv = _hash_full(a[1])
+                hv = _cached(a[1], 1, lambda: _hash_full(a[1]))
             except OSError:
                 hv = None
             with LOCK:
@@ -102,8 +121,8 @@ def dup_run(rows):
         if big:
             d["phase"] = "Confirming large files..."
             d["stage"] = 3
-            with ThreadPoolExecutor(max_workers=4) as ex:
-                res2 = list(ex.map(full, [(k[0], pth) for k, v in big for pth in v]))
+            # one at a time: reading several big files at once makes a hard disk jump back and forth
+            res2 = [full(a) for a in sorted(((k[0], pth) for k, v in big for pth in v), key=lambda a: a[1])]
             if d["cancel"].is_set():
                 raise Cancelled()
             for r in res2:
@@ -121,6 +140,7 @@ def dup_run(rows):
         for i, g in enumerate(groups):
             g["id"] = i
         d["groups"] = groups
+        db_commit()
         d["wasted"] = sum(g["size"] * (len(g["files"]) - 1) for g in groups)
         d["files"] = sum(len(g["files"]) for g in groups)
         d["state"] = "done"
@@ -132,74 +152,6 @@ def dup_run(rows):
         d.update(state="error", error="%s (details in logs/squeezer.log)" % str(e)[:200])
     finally:
         d["t1"] = time.time()
-
-
-def dup_delete(remove, permanent=False):
-    """remove = [[group id, file index], ...]. At least one copy of every group always stays."""
-    out = []
-    by = {}
-    for pair in remove:
-        try:
-            by.setdefault(int(pair[0]), set()).add(int(pair[1]))
-        except Exception:
-            continue
-    for gid, idxs in by.items():
-        try:
-            g = DUP["groups"][gid]
-        except Exception:
-            out.append({"group": gid, "ok": False, "msg": "unknown group"})
-            continue
-        files = g["files"]
-        keepers = [f for i, f in enumerate(files) if i not in idxs and not f.get("gone")]
-
-        def same(f):
-            try:
-                st = os.stat(f["p"])
-                return st.st_size == g["size"] and st.st_mtime_ns == f["ns"]
-            except OSError:
-                return False
-
-        if not keepers or not any(same(f) for f in keepers):
-            out.append({"group": gid, "ok": False, "msg": "a copy has to stay - nothing removed from this group"})
-            continue
-        for i in sorted(idxs):
-            if i < 0 or i >= len(files) or files[i].get("gone"):
-                continue
-            f = files[i]
-            try:
-                if not same(f):
-                    raise RuntimeError("file changed since the scan - kept")
-                if permanent:
-                    os.remove(f["p"])
-                    where = ""
-                else:
-                    where = recycle(f["p"])
-                f["gone"] = True
-                out.append({"group": gid, "idx": i, "ok": True, "msg": "deleted permanently" if permanent else "moved to " + where, "size": g["size"]})
-            except Exception as e:  # noqa
-                out.append({"group": gid, "idx": i, "ok": False, "msg": str(e)[:160]})
-    LOG.info("duplicates %s: %d ok, %d failed", "deleted" if permanent else "recycled", sum(1 for x in out if x["ok"]), sum(1 for x in out if not x["ok"]))
-    return out
-
-
-def dup_open(gid, idx):
-    """Open one file of a duplicate set in the default app. Only files from the last scan can be opened."""
-    try:
-        f = DUP["groups"][int(gid)]["files"][int(idx)]
-    except Exception:  # noqa
-        return "unknown file"
-    if f.get("gone") or not os.path.exists(f["p"]):
-        return "that file is no longer there"
-    try:
-        if os.name == "nt":
-            os.startfile(f["p"])  # noqa
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", f["p"]])
-        else:
-            subprocess.Popen(["xdg-open", f["p"]])
-    except Exception as e:  # noqa
-        return str(e)[:160]
-    return ""
 
 
 def open_path(path):

@@ -135,21 +135,27 @@ def test_scan_many_folders_in_parallel(api, tmp_path):
     assert len(r["items"]) == 120
 
 
-def test_duplicates_from_scanned_items(api, tmp_path):
+def find_copies(api):
     import time
+    r = api("/api/copies", {"start": True})
+    for _ in range(200):
+        if r["state"] != "running":
+            break
+        time.sleep(0.1)
+        r = api("/api/copies")
+    assert r["state"] == "done", r
+    return r
+
+
+def test_exact_copies_of_scanned_files(api, tmp_path):
     for name in ("one.png", "two.png"):
         (tmp_path / name).write_bytes(b"same-bytes" * 50)
     (tmp_path / "other.png").write_bytes(b"different" * 50)
     api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": True})
-    assert api("/api/dscan", {"fromitems": True}) == {"ok": True, "v": 2}
-    for _ in range(100):
-        st = api("/api/dstatus", {})
-        if st["state"] != "running":
-            break
-        time.sleep(0.1)
-    assert st["state"] == "done" and st["ngroups"] == 1
-    assert len(st["groups"][0]["files"]) == 2 and st["wasted"] == 500
-    assert "stage" in st and "bytes" in st and "elapsed" in st
+    for _ in range(2):  # the second search uses the remembered hashes
+        r = find_copies(api)
+        assert r["ngroups"] == 1 and r["groups"][0]["type"] == "exact"
+        assert len(r["groups"][0]["files"]) == 2
 
 
 def test_thumb_of_a_scanned_photo(api, photos):
