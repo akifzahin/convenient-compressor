@@ -21,7 +21,7 @@ from .estimate import QE, quick_est
 from . import insights, similar
 from .special import special_check
 from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_fixable, ff_gpu_ok, ff_set_custom, ff_too_new, ff_version, ffinstall_run, find_ffmpeg
-from .images import MAX_SIDES, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
+from .images import MAX_SIDES, _inside, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
 from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start, db_tally, last_line
@@ -449,6 +449,9 @@ class H(BaseHTTPRequestHandler):
                 if OPT["vcodec"] in ("h264", "av1"):
                     vp = (vp[0], vp[1] + "_" + OPT["vcodec"], vp[2] + {"h264": " H.264", "av1": " AV1"}[OPT["vcodec"]])
                 JOB["outdir"] = outdir
+                roots = body.get("roots") if isinstance(body.get("roots"), list) else []
+                roots = [os.path.abspath(str(r)) for r in roots if str(r).strip()]
+                OPT.update(roots=roots, copy_rest=o.get("copy_rest") is True)
                 JOB["vpreset"] = vp
                 RESERVED.clear()
                 want = body.get("ids")
@@ -456,6 +459,9 @@ class H(BaseHTTPRequestHandler):
                     return self._json({"error": "Nothing selected. Scan first."})
                 want = {w for w in want if isinstance(w, int)}
                 ids = [i for i, it in ITEMS.items() if i in want and it["status"] in ("pending", "cancelled")]
+                # an output folder inside a chosen folder holds earlier results: don't compress those again
+                if outdir and not any(_inside(r, outdir) for r in roots):
+                    ids = [i for i in ids if not _inside(ITEMS[i]["path"], outdir)]
                 if not ids:
                     return self._json({"error": "Nothing to compress. Scan first."})
                 stems = {}

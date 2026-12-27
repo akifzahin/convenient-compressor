@@ -29,7 +29,7 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, stopAfter, more, folders, files, recursive, outMode, outDir, protect, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [estPct, setEstPct] = useState<number | null>(null)
@@ -38,7 +38,7 @@ export function Options() {
 
   const vpreset = presetFor(vres, vq)
   const video = useMemo(() => ({ h: vres, fps: vfps, crf: vq, audio: vaudio }), [vres, vfps, vq, vaudio])
-  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, skipEff, stopAfter }
+  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, skipEff, stopAfter }
 
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
@@ -125,11 +125,12 @@ export function Options() {
     const r = await api<StartResp>("/api/start", {
       preset,
       outdir: dir,
+      roots: folders,
       vpreset,
       video,
       ids,
       settings: { react: true, folders, files, recursive, ...choices },
-      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, skip_efficient: skipEff, stop_after: stopAfter, vmode: vspeed, gpu: vspeed === "gpu" },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, skip_efficient: skipEff, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
     })
     setBusy(false)

@@ -134,3 +134,16 @@ def test_log_has_this_runs_lines(api, wait_idle, photos):
     lines = api("/api/log")["lines"]
     assert any(" done " in line["text"] for line in lines)
     assert all(line["level"] and line["text"] for line in lines)
+
+
+def test_output_folder_gets_every_file_in_the_same_subfolders(api, wait_idle, photos, tmp_path):
+    os.makedirs(os.path.join(photos, "trip"))
+    os.replace(os.path.join(photos, "p2.png"), os.path.join(photos, "trip", "p2.png"))
+    out = os.path.join(photos, "compressed")  # inside the chosen folder, like D:\stuff\compressed
+    for _ in range(2):  # a second run must not nest the output folder inside itself or make more copies
+        ids = _ids(api, "image", photos)
+        s = start_and_wait(api, wait_idle, ids, {"imgfmt": "jpeg", "copy_rest": True}, outdir=out, roots=[photos])
+    got = sorted(os.path.relpath(os.path.join(d, f), out).replace("\\", "/") for d, _, fs in os.walk(out) for f in fs)
+    assert got == ["alpha.png", "p0_small.jpg", "p1_small.jpg", "trip/p2_small.jpg"]
+    assert os.path.isfile(os.path.join(photos, "alpha.png"))  # originals stay where they were
+    assert {r["name"]: r for r in s["results"]}["alpha.png"]["copied"]

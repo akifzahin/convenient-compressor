@@ -46,6 +46,7 @@ export function Welcome() {
           ...(s.outMode === "same" || s.outMode === "other" ? { outMode: s.outMode } : {}),
           ...(typeof s.outdir === "string" ? { outDir: s.outdir } : {}),
           ...(typeof s.protect === "boolean" ? { protect: s.protect } : {}),
+          ...(typeof s.copyRest === "boolean" ? { copyRest: s.copyRest } : {}),
         })
       }
       // Only runs started from this interface carry what is needed to pick them up again.
@@ -83,6 +84,7 @@ export function Welcome() {
       outMode: st["outMode"] === "other" ? "other" : "same",
       outDir: typeof st["outDir"] === "string" ? st["outDir"] : "",
       protect: st["protect"] !== false,
+      copyRest: st["copyRest"] !== false,
     })
     const err = await scanAndRoute()
     setBusy(false)

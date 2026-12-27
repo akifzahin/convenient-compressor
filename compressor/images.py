@@ -394,7 +394,7 @@ def process(item, preset):
             return
         jpeg = OPT.get("imgfmt") == "jpeg"
         sfx, oext = ("_small", ".jpg") if jpeg else ("", ".webp")
-        prev = already_done(item, sfx, oext, image_label(preset), JOB["outdir"])
+        prev = already_done(item, sfx, oext, image_label(preset), out_folder(path) if JOB["outdir"] else "")
         if prev:
             item.update(prev)
             with LOCK:
@@ -475,6 +475,7 @@ def process(item, preset):
                 pass
         if item.get("status") in ("ok", "warn", "kept", "done"):
             db_put(item, item.get("q") if item["status"] == "done" else image_label(preset))
+        copy_rest(item)
         with LOCK:
             if reserved and not item.get("new_path"):
                 RESERVED.discard(reserved)
@@ -494,12 +495,78 @@ def log_result(item):
         LOG.info("%s %s: %s", status, item["name"], item.get("msg") or "")
 
 
+def _inside(path, folder):
+    path, folder = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(folder))
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def out_folder(path):
+    """Where the copy of this file goes: next to it, or the same subfolder inside the chosen output folder."""
+    out, d = JOB["outdir"], os.path.dirname(os.path.abspath(path))
+    if not out:
+        return d
+    roots = [os.path.abspath(r) for r in OPT.get("roots") or []]
+    mine = max((r for r in roots if _inside(d, r)), key=len, default="")
+    if not mine:
+        return out
+    rel = os.path.relpath(d, mine)
+    if len(roots) > 1:  # keep several chosen folders apart
+        rel = os.path.join(os.path.basename(mine.rstrip("\\/")) or "drive", rel)
+    return os.path.normpath(os.path.join(out, rel))
+
+
+def copy_rest(item):
+    """A file that got no new copy in the output folder is copied there as it is, so the folder is complete.
+    The original is only read."""
+    out, status = JOB["outdir"], item.get("status")
+    if not out or not OPT.get("copy_rest") or status not in ("skipped", "kept", "error", "done"):
+        return
+    src = item["path"]
+    if status == "done":  # compressed earlier: bring that copy over if it lives somewhere else
+        src = item.get("new_path") or src
+        if _inside(src, out):
+            return
+    tmp = None
+    try:
+        folder = out_folder(item["path"])
+        os.makedirs(folder, exist_ok=True)
+        stem, ext = os.path.splitext(os.path.basename(src))
+        size = os.path.getsize(src)
+        with LOCK:
+            n = 1
+            while True:
+                target = os.path.join(folder, stem + ext if n == 1 else "%s_%d%s" % (stem, n, ext))
+                if os.path.isfile(target) and os.path.getsize(target) == size and target not in RESERVED:
+                    item["copied"] = True  # an earlier run already put it there
+                    return
+                if target not in RESERVED and not os.path.exists(target):
+                    break
+                n += 1
+            RESERVED.add(target)
+        tmp = target + ".part"
+        shutil.copy2(src, tmp)
+        os.replace(tmp, target)
+        tmp = None
+        item["copied"] = True
+    except Exception as e:  # noqa
+        item["msg"] = ("%s; could not copy it: %s" % (item.get("msg") or status, e))[:200]
+        LOG.warning("copy failed: %s: %s", src, e, exc_info=True)
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 def alloc_target(path, suffix, ext):
     """Pick the output path: the first free name (name, name_2, name_3 ...). Nothing is ever overwritten.
     Returns (target, reserved_name_or_None, skip_message_or_None)."""
     d, base = os.path.split(path)
     stem = os.path.splitext(base)[0] + suffix
-    outdir = JOB["outdir"] or d
+    outdir = out_folder(path)
+    if JOB["outdir"]:
+        os.makedirs(outdir, exist_ok=True)
     with LOCK:
         n = 1
         while True:
@@ -700,7 +767,7 @@ def process_video(item):
             item.update(status="skipped", msg="no video tool found - download FFmpeg first")
             return
         pname, psuffix, plabel = JOB["vpreset"]
-        prev = already_done(item, psuffix, ".mp4", plabel, JOB["outdir"], strict=True)
+        prev = already_done(item, psuffix, ".mp4", plabel, out_folder(path) if JOB["outdir"] else "", strict=True)
         if prev:
             item.update(prev)
             with LOCK:
@@ -785,6 +852,7 @@ def process_video(item):
                 pass
         if item.get("status") in ("ok", "warn", "kept", "done"):
             db_put(item, item.get("q") if item["status"] == "done" else JOB["vpreset"][2])
+        copy_rest(item)
         with LOCK:
             if reserved and not item.get("new_path"):
                 RESERVED.discard(reserved)

@@ -22,6 +22,7 @@ export interface ResultItem extends Item {
   msg?: string
   new_size: number | null
   new_path?: string
+  copied?: boolean // put in the output folder as it was
 }
 
 export interface Cur {
@@ -119,6 +120,7 @@ export interface SavedSettings {
   imgfmt?: string
   vcodec?: string
   protect?: boolean
+  copyRest?: boolean
 }
 
 export interface HistoryRow {

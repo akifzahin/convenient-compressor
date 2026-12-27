@@ -80,6 +80,7 @@ interface AppState {
   outMode: "same" | "other"
   outDir: string
   protect: boolean
+  copyRest: boolean // with an output folder: copy the files that were not compressed there too
   results: Record<number, ResultItem>
   recycled: Recycled | null
   since: number
@@ -120,6 +121,7 @@ export const useApp = create<AppState>()((set) => ({
   outMode: "same",
   outDir: "",
   protect: true,
+  copyRest: true,
   results: {},
   recycled: null,
   since: 0,
@@ -146,7 +148,7 @@ export const useApp = create<AppState>()((set) => ({
 const SAVE_KEY = "cc-state-v1"
 const SAVED = [
   "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanNote", "items", "allItems", "scope",
-  "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "skipEff", "stopAfter", "results",
+  "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "copyRest", "skipEff", "stopAfter", "results",
   "since", "total", "recycled", "startedAt", "outDirUsed",
 ] as const
 

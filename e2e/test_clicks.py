@@ -115,6 +115,7 @@ def test_save_to_another_folder(page, media, tmp_path):
     open_row(page, "Save to")
     card(page, "A folder I pick").click()
     page.get_by_placeholder("Folder for the smaller copies").fill(str(out))
+    expect(page.get_by_role("checkbox", name=re.compile("^Copy the files that aren't compressed"))).to_be_checked()
     compress(page)
     assert snapshot(media) == before
     assert len(list(out.iterdir())) == 3

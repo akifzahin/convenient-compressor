@@ -92,7 +92,7 @@ function Row({ name, summary, open, onToggle, children }: { name: string; summar
 
 // Every detail, one row each. A row shows what is chosen now and opens when clicked.
 export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos: boolean; onBrowse: () => void }) {
-  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, skipEff, patch } = useApp()
+  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, skipEff, patch } = useApp()
   const [open, setOpen] = useState("")
   const toggle = (name: string) => () => setOpen(open === name ? "" : name)
   const title = <T extends string>(list: Opt<T>[], v: T) => list.find((o) => o.value === v)?.title ?? v
@@ -204,6 +204,12 @@ export function FineTune({ photos, videos, onBrowse }: { photos: boolean; videos
               Choose
             </Button>
           </div>
+        )}
+        {outMode === "other" && (
+          <label className="flex items-start gap-2.5 text-sm">
+            <Checkbox className="mt-0.5" checked={copyRest} onCheckedChange={(v) => patch({ copyRest: v === true })} />
+            <span>Copy the files that aren't compressed there too, so the folder is complete</span>
+          </label>
         )}
       </Row>
     </div>
