@@ -1,7 +1,7 @@
 import { fmt } from "@/shared/lib/format"
 import { cn } from "@/shared/lib/utils"
 
-// The signature element: the striped area is the space you get back, the solid bar is what remains.
+// The signature element: the pale area is the space you get back, the green bar is what remains.
 export function SqueezeBar({
   before,
   after,
@@ -16,7 +16,7 @@ export function SqueezeBar({
   const keep = known ? Math.max(2, Math.min(100, (remaining / before) * 100)) : 100
   return (
     <div className={className}>
-      <div className="relative h-12 overflow-hidden rounded-xl bg-[repeating-linear-gradient(135deg,var(--muted)_0_8px,transparent_8px_16px)] ring-1 ring-border">
+      <div className="relative h-12 overflow-hidden rounded-xl bg-muted ring-1 ring-border">
         <div
           className={cn(
             "absolute inset-y-0 left-0 rounded-xl bg-data transition-[width] duration-700 ease-out motion-reduce:transition-none",

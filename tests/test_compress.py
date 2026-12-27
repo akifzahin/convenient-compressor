@@ -117,15 +117,11 @@ def test_savings_are_worked_out_for_scanned_files(api, photos):
     assert len(r["items"]) == 4 and all(v[1] == "worth" for v in r["items"].values())
 
 
-def test_compare_and_tally_after_a_run(api, wait_idle, photos):
+def test_tally_after_a_run(api, wait_idle, photos):
     ids = _ids(api, "image", photos)
     start_and_wait(api, wait_idle, ids)
     tally = api("/api/tally")
     assert tally["files"] >= 4 and tally["saved"] > 0
-    seen = [api("/api/compare", {"id": i}) for i in ids]
-    good = [c for c in seen if not c.get("error")]
-    assert good and all(c["before"].startswith("data:image/png") and c["after"].startswith("data:image/png") for c in good)
-    assert api("/api/compare", {"id": 10**9}).get("error")
 
 
 def test_log_has_this_runs_lines(api, wait_idle, photos):

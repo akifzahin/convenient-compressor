@@ -39,7 +39,7 @@ def card(page, title):
 
 def compress(page):
     button(page, "Compress now").click()
-    expect(page.get_by_text("Squeezed.")).to_be_visible(timeout=240000)
+    expect(page.get_by_text("Compression complete")).to_be_visible(timeout=240000)
 
 
 def new_files(folder, before, extensions):
@@ -62,11 +62,10 @@ def test_whole_flow_keeps_originals(page, media):
     assert len(new_files(media, before, {".mp4"})) == 1
     expect(page.get_by_text("files compressed")).to_be_visible()
     expect(page.get_by_text("All time:")).to_be_visible()
-    button(page, "Check 3 files").click()
-    expect(page.get_by_text("1 of 3:")).to_be_visible()
-    expect(page.get_by_role("img", name="Smaller version")).to_be_visible(timeout=60000)
-    button(page, "Next").click()
-    expect(page.get_by_text("2 of 3:")).to_be_visible()
+    expect(page.get_by_text("can be freed")).to_be_visible()
+    expect(page.get_by_title("Open this folder")).to_be_visible()
+    button(page, "Go back to select").click()
+    expect(button(page, "Continue")).to_be_visible()
 
 
 @pytest.mark.parametrize("fmt, size, extension, width", [
@@ -201,6 +200,5 @@ def test_progress_screen_has_files_and_log(page, media):
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("run "), timeout=30000)
     expect(button(page, "Copy")).to_be_enabled()
     button(page, "Resume").click()
-    expect(page.get_by_text("Squeezed.")).to_be_visible(timeout=240000)
-    page.get_by_text("Show the log").click()
+    expect(page.get_by_text("Compression complete")).to_be_visible(timeout=240000)
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("done "))

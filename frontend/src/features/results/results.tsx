@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { FolderOpen } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Hero } from "@/shared/components/hero"
@@ -8,13 +9,12 @@ import { Tally } from "@/shared/components/tally"
 import { api, type DeleteResp } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
-import { SpotCheck } from "@/features/results/spot-check"
 import { ShutdownNotice } from "@/features/results/shutdown-notice"
 
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
 
 export function Results() {
-  const { results, outDirUsed, allItems, recycled, more, reset, patch } = useApp()
+  const { results, outDirUsed, allItems, recycled, more, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
   const [delDone, setDelDone] = useState(false)
@@ -34,6 +34,12 @@ export function Results() {
     const rest = Object.fromEntries(Object.entries(allItems).filter(([id]) => !finished.has(Number(id)))) as typeof allItems
     patch({ allItems: rest, items: rest, scope: "", results: {}, since: 0, total: 0, outDirUsed: "", step: "report" })
   }
+
+  const copied = list.filter((r) => r.copied).length
+  const freed = delDone || !!recycled
+
+  // Keeps the folders you picked, so you can change them and go again.
+  const backToSelect = () => patch({ step: "select", items: {}, allItems: {}, scope: "", results: {}, since: 0, total: 0, outDirUsed: "" })
 
   const first = list.find((r) => r.new_path)
   const folder = outDirUsed || (first?.new_path ? dirName(first.new_path) : "")
@@ -66,10 +72,11 @@ export function Results() {
     [String(compressed.length), "files compressed"],
   ]
   if (others.length) tiles.push([String(others.length), "skipped or kept"])
+  if (copied) tiles.push([String(copied), "copied as they were"])
 
   return (
     <div className="max-w-3xl">
-      <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">{cancelled ? "Stopped" : "Squeezed."}</h1>
+      <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">{cancelled ? "Stopped" : "Compression complete"}</h1>
       <p className="mt-2 mb-6 text-muted-foreground">
         {cancelled ? "Finished files are remembered, so you can run it again later." : "Your smaller copies are ready."}
       </p>
@@ -78,7 +85,7 @@ export function Results() {
 
       <Card>
         <CardContent className="space-y-6">
-          <Hero bytes={Math.max(0, saved)} label="freed up" />
+          <Hero bytes={Math.max(0, saved)} label={freed ? "freed once you empty the Recycle Bin" : "can be freed"} />
           <SqueezeBar before={before} after={before ? before - saved : null} />
           <Tally />
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
@@ -89,63 +96,32 @@ export function Results() {
               </div>
             ))}
           </div>
-
-          {folder && (
-            <div className="rounded-lg border p-4">
-              <div className="font-semibold">Where are my files?</div>
-              {outDirUsed ? (
-                <p className="mt-1 text-sm text-muted-foreground">Your smaller copies are in this folder:</p>
-              ) : (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Each smaller copy is saved next to its original, with a short tag added to the name
-                  {first?.new_path ? ` (for example ${baseName(first.new_path)})` : ""}. Folder of the first one:
-                </p>
-              )}
-              <p className="mt-2 rounded bg-muted px-2 py-1.5 font-mono text-sm break-all">{folder}</p>
-              <div className="mt-3 flex items-center gap-3">
-                <Button variant="outline" onClick={openFolder}>
-                  Open the folder
-                </Button>
-                {msg && <span className="text-sm text-destructive">{msg}</span>}
-              </div>
-            </div>
-          )}
-
-          <details open={list.some((r) => r.status === "error")}>
-            <summary className="cursor-pointer text-sm text-muted-foreground">Show the log</summary>
-            <div className="mt-2">
-              <RunLog />
-            </div>
-          </details>
-
-          <details>
-            <summary className="cursor-pointer text-sm text-muted-foreground">Show every file</summary>
-            <div className="mt-2 max-h-64 overflow-auto rounded-lg bg-muted/50 text-sm">
-              {list.map((r) => (
-                <div key={r.id} className="flex gap-3 border-b border-border px-3 py-1.5 last:border-0">
-                  <span className="flex-1 truncate">{r.name}</span>
-                  <span className="whitespace-nowrap text-muted-foreground">
-                    {r.new_size != null && (r.status === "ok" || r.status === "warn")
-                      ? `${fmt(r.size)} to ${fmt(r.new_size)}`
-                      : r.msg || r.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </details>
-
-          <div className="flex flex-wrap justify-end gap-2">
-            {remaining > 0 && (
-              <Button size="lg" onClick={backToReport}>
-                Back to the report ({remaining} left)
-              </Button>
-            )}
-            <Button size="lg" variant={remaining > 0 ? "outline" : "default"} onClick={reset}>
-              {remaining > 0 ? "Start over" : "Compress more"}
-            </Button>
-          </div>
         </CardContent>
       </Card>
+
+      {folder && (
+        <div className="mt-4 rounded-xl border bg-card p-4">
+          <div className="font-semibold">Where are my files?</div>
+          {outDirUsed ? (
+            <p className="mt-1 text-sm text-muted-foreground">Your smaller copies are in this folder:</p>
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Each smaller copy is saved next to its original, with a short tag added to the name
+              {first?.new_path ? ` (for example ${baseName(first.new_path)})` : ""}. Folder of the first one:
+            </p>
+          )}
+          <button
+            type="button"
+            title="Open this folder"
+            onClick={openFolder}
+            className="mt-2 flex w-full items-center gap-2 rounded bg-muted px-2 py-1.5 text-left font-mono text-sm break-all text-primary underline hover:bg-accent"
+          >
+            <FolderOpen className="size-4 shrink-0" />
+            {folder}
+          </button>
+          {msg && <p className="mt-2 text-sm text-destructive">{msg}</p>}
+        </div>
+      )}
 
       {recycled && (
         <Card className="mt-4">
@@ -160,8 +136,6 @@ export function Results() {
           </CardContent>
         </Card>
       )}
-
-      {!recycled && deletable.length > 0 && !delDone && <SpotCheck done={deletable} />}
 
       {!recycled && deletable.length > 0 && (
         <Card className="mt-4">
@@ -181,6 +155,38 @@ export function Results() {
           </CardContent>
         </Card>
       )}
+
+      <section className="mt-4">
+        <h2 className="mb-2 font-semibold">Log</h2>
+        <RunLog />
+      </section>
+
+      <details className="mt-4">
+        <summary className="cursor-pointer text-sm text-muted-foreground">Show every file</summary>
+        <div className="mt-2 max-h-64 overflow-auto rounded-lg bg-muted/50 text-sm">
+          {list.map((r) => (
+            <div key={r.id} className="flex gap-3 border-b border-border px-3 py-1.5 last:border-0">
+              <span className="flex-1 truncate">{r.name}</span>
+              <span className="whitespace-nowrap text-muted-foreground">
+                {r.new_size != null && (r.status === "ok" || r.status === "warn")
+                  ? `${fmt(r.size)} to ${fmt(r.new_size)}`
+                  : r.msg || r.status}
+              </span>
+            </div>
+          ))}
+        </div>
+      </details>
+
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        {remaining > 0 && (
+          <Button size="lg" onClick={backToReport}>
+            Back to the report ({remaining} left)
+          </Button>
+        )}
+        <Button size="lg" variant={remaining > 0 ? "outline" : "default"} onClick={backToSelect}>
+          Go back to select
+        </Button>
+      </div>
     </div>
   )
 }
