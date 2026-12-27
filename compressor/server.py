@@ -1,5 +1,6 @@
 """The local web server, API endpoints and start-up (main)."""
 import base64
+import hmac
 import io
 import json
 import os
@@ -12,7 +13,7 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 from .core import RECENT, APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
 from .delete import delete_originals
 from .desktop import open_ui
@@ -24,7 +25,7 @@ from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec
 from .images import MAX_SIDES, _inside, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
 from .probe import probe_video
 from .reports import disk_warning, run_job, write_report
-from .thumbs import file_thumb
+from .thumbs import byte_range, file_thumb, media_key, media_type
 from .state import DB_PATH, LOG_PATH, _DB, db, db_dismiss, db_last_unfinished, db_run_start, db_tally, last_line
 
 
@@ -299,6 +300,46 @@ class H(BaseHTTPRequestHandler):
     def _host_ok(self):
         return self.headers.get("Host", "") in ("127.0.0.1:%d" % self.port, "localhost:%d" % self.port)
 
+    def _media(self, query):
+        """A scanned file, piece by piece, so the in-app viewer can show it and jump around in a video."""
+        q = parse_qs(query)
+        try:
+            it = ITEMS.get(int(q["id"][0]))
+            key = q["k"][0]
+        except (KeyError, ValueError, IndexError):
+            it, key = None, ""
+        if not it or not hmac.compare_digest(key.encode("utf-8"), media_key(self.token, it).encode("ascii")):
+            return self._send(403, b"forbidden", "text/plain")
+        try:
+            size = os.path.getsize(it["path"])
+            f = open(it["path"], "rb")
+        except OSError:
+            return self._send(404, b"not found", "text/plain")
+        LAST_SEEN[0] = time.time()
+        with f:
+            span = byte_range(self.headers.get("Range"), size)
+            start, end = span or (0, size - 1)
+            left = max(0, end - start + 1)
+            try:
+                self.send_response(206 if span else 200)
+                self.send_header("Content-Type", media_type(it["path"]))
+                self.send_header("Content-Length", str(left))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if span:
+                    self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+                self.end_headers()
+                f.seek(start)
+                while left > 0:
+                    chunk = f.read(min(left, 256 * 1024))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass  # the player stopped asking, for example after a jump
+
     def do_GET(self):
         if not self._host_ok():
             return self._send(403, b"forbidden", "text/plain")
@@ -315,6 +356,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             except OSError:
                 return self._send(500, b"could not read the interface files", "text/plain")
+        if u.path == "/api/media":
+            return self._media(u.query)
         if u.path == "/favicon.ico":
             return self._send(204, b"", "image/x-icon")
         if root and not u.path.startswith("/api/"):  # the built React interface: scripts, styles, images
@@ -518,7 +561,14 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"results": copies.remove(body.get("remove") or [], bool(body.get("permanent")))})
             if path == "/api/thumb":
                 it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
-                return self._json({"src": file_thumb(it["path"], it["kind"]) if it else ""})
+                side = 1600 if body.get("big") else 320
+                return self._json({"src": file_thumb(it["path"], it["kind"], side) if it else ""})
+            if path == "/api/mediaurl":
+                it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
+                if not it or not os.path.exists(it["path"]):
+                    return self._json({"error": "That file is no longer there."})
+                return self._json({"url": "/api/media?id=%d&k=%s" % (it["id"], media_key(self.token, it)),
+                                   "name": it["name"], "kind": it["kind"]})
             if path == "/api/openfile":
                 it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
                 if not it or not os.path.exists(it["path"]):

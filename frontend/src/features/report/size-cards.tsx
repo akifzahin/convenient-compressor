@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { FileName } from "@/shared/components/file-name"
 import { Film, Flame, Package, type LucideIcon } from "lucide-react"
 import { FileActions } from "@/features/report/file-actions"
 import { Button } from "@/shared/ui/button"
@@ -57,7 +58,7 @@ function SizeCard({ group, onPick }: { group: Group; onPick: (list: Item[], titl
         {shown.map((f) => (
           <li key={f.id} className="flex items-center gap-3 border-t py-2.5" title={f.path}>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{f.name}</div>
+              <FileName id={f.id} name={f.name} className="block text-sm font-medium" />
             </div>
             <span className="w-20 text-right text-sm tabular-nums text-muted-foreground">{fmt(f.size)}</span>
             <FileActions file={f} onPick={onPick} />

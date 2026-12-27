@@ -1,6 +1,9 @@
 """Small pictures of scanned files, for the squeeze animation and the lists."""
 import base64
+import hashlib
+import hmac
 import io
+import os
 from PIL import ImageOps
 
 from .core import Image
@@ -33,3 +36,36 @@ def file_thumb(path, kind, side=320):
         return _data(buf.getvalue())
     except Exception:  # noqa
         return ""
+
+
+# what the browser can be told a file is; anything else is sent as plain bytes
+TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".bmp": "image/bmp",
+         ".gif": "image/gif", ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska",
+         ".webm": "video/webm"}
+
+
+def media_type(path):
+    return TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
+
+
+def media_key(token, item):
+    """Lets one <img> or <video> read one scanned file, without putting the real token in an address."""
+    return hmac.new(token.encode("utf-8"), ("%d|%s" % (item["id"], item["path"])).encode("utf-8", "replace"),
+                    hashlib.sha256).hexdigest()
+
+
+def byte_range(header, size):
+    """(start, end) for a "bytes=a-b" request header, or None to send the whole file."""
+    try:
+        unit, _, spec = (header or "").partition("=")
+        if unit.strip() != "bytes" or "," in spec:
+            return None
+        a, _, b = spec.strip().partition("-")
+        if a:
+            start, end = int(a), int(b) if b else size - 1
+        else:  # "-500": the last 500 bytes
+            start, end = size - int(b), size - 1
+    except ValueError:
+        return None
+    start, end = max(0, start), min(size - 1, end)
+    return (start, end) if start <= end else None

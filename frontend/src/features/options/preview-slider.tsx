@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import { FileName } from "@/shared/components/file-name"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Progress } from "@/shared/ui/progress"
@@ -87,7 +88,7 @@ export function PreviewSlider({ list }: { list: Item[] }) {
             Try a different file
           </Button>
         )}
-        {pick && <span className="truncate text-sm text-muted-foreground">{pick.name}</span>}
+        {pick && <FileName id={pick.id} name={pick.name} className="text-sm text-muted-foreground" />}
       </div>
 
       {busy && (

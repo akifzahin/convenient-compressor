@@ -169,3 +169,27 @@ def test_new_folder_for_the_browser(api, tmp_path):
     assert made == str(tmp_path / "Compressed") and (tmp_path / "Compressed").is_dir()
     for bad in ("", "..", "a/b", "Compressed"):
         assert api("/api/mkdir", {"path": str(tmp_path), "name": bad}).get("error")
+
+
+def test_viewer_reads_a_scanned_file_in_pieces(api, app, photos):
+    import urllib.error
+    import urllib.request
+    items = api("/api/scan", {"kind": "image", "folders": [photos], "recursive": True})["items"]
+    url = "http://127.0.0.1:%d%s" % (app, api("/api/mediaurl", {"id": items[0]["id"]})["url"])
+    with open(items[0]["path"], "rb") as f:
+        data = f.read()
+
+    def get(u, rng=None):
+        req = urllib.request.Request(u, headers={"Range": rng} if rng else {})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+
+    assert get(url) == (200, data)
+    assert get(url, "bytes=10-19") == (206, data[10:20])
+    assert get(url, "bytes=-5") == (206, data[-5:])
+    for bad in (url[:-1] + ("0" if url[-1] != "0" else "1"), url.split("&k=")[0]):
+        try:
+            get(bad)
+            raise AssertionError("opened without its key")
+        except urllib.error.HTTPError as e:
+            assert e.code == 403

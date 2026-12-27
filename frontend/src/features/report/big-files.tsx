@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { FileName } from "@/shared/components/file-name"
 import { FileVideo, Image as ImageIcon } from "lucide-react"
 import { FileActions } from "@/features/report/file-actions"
 import { ReportCard } from "@/features/report/report-card"
@@ -35,7 +36,9 @@ export function BigFiles({
               <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-sm">
                 <Icon className="size-4 shrink-0 text-data" />
-                <span className="min-w-0 flex-1 truncate font-medium">{f.name}</span>
+                <span className="flex min-w-0 flex-1 font-medium">
+                  <FileName id={f.id} name={f.name} />
+                </span>
                 <span className="font-semibold tabular-nums">
                   {fmt(f.size)} → about {fmt(f.size - value(f))}
                 </span>

@@ -4,6 +4,7 @@ import { Button } from "@/shared/ui/button"
 import { Progress } from "@/shared/ui/progress"
 import { api, sleep, type Kind } from "@/shared/lib/api"
 import { baseName, clock, dirName, fmt } from "@/shared/lib/format"
+import { view } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
 
 interface CopyFile {
@@ -46,7 +47,7 @@ function Thumb({ file }: { file: CopyFile }) {
     <button
       type="button"
       title={"Open " + baseName(file.p)}
-      onClick={() => void api("/api/openfile", { id: file.id })}
+      onClick={() => view(file.id)}
       className="relative block aspect-video w-full overflow-hidden rounded-lg bg-muted"
     >
       {src && <img src={src} alt={baseName(file.p)} className="size-full object-contain" />}

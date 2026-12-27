@@ -1,16 +1,17 @@
 import { CheckCircle2, CircleDashed, CircleMinus, CircleX, Loader2 } from "lucide-react"
+import { FileName } from "@/shared/components/file-name"
 import type { Cur, Item, ResultItem } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
 
 const SHOW = 60
 
-function Row({ icon, name, detail }: { icon: React.ReactNode; name: string; detail: string }) {
+function Row({ id, icon, name, detail }: { id: number; icon: React.ReactNode; name: string; detail: string }) {
   return (
     <li className="border-b px-3 py-2 last:border-0">
       <div className="flex items-center gap-3 text-sm">
         {icon}
-        <span className="min-w-0 flex-1 truncate" title={name}>
-          {name}
+        <span className="flex min-w-0 flex-1">
+          <FileName id={id} name={name} />
         </span>
         <span className="max-w-[55%] truncate text-muted-foreground" title={detail}>
           {detail}
@@ -30,6 +31,7 @@ export function FileList({ items, done, cur }: { items: Item[]; done: ResultItem
     <ul className="max-h-80 overflow-auto rounded-lg border">
       {cur && current && (
         <Row
+          id={cur.id}
           icon={<Loader2 className="size-4 shrink-0 animate-spin text-data" />}
           name={cur.name}
           detail={`${Math.round(cur.pct ?? 0)}% of ${fmt(current.size)}`}
@@ -42,6 +44,7 @@ export function FileList({ items, done, cur }: { items: Item[]; done: ResultItem
         return (
           <Row
             key={r.id}
+            id={r.id}
             icon={<Icon className={"size-4 shrink-0 " + (failed ? "text-destructive" : good ? "text-data" : "text-muted-foreground")} />}
             name={r.name}
             detail={good ? `${fmt(r.size)} to ${fmt(r.new_size ?? 0)}` : r.msg || r.status}
@@ -49,7 +52,7 @@ export function FileList({ items, done, cur }: { items: Item[]; done: ResultItem
         )
       })}
       {waiting.slice(0, SHOW).map((i) => (
-        <Row key={i.id} icon={<CircleDashed className="size-4 shrink-0 text-muted-foreground" />} name={i.name} detail={`waiting, ${fmt(i.size)}`} />
+        <Row key={i.id} id={i.id} icon={<CircleDashed className="size-4 shrink-0 text-muted-foreground" />} name={i.name} detail={`waiting, ${fmt(i.size)}`} />
       ))}
       {waiting.length > SHOW && <li className="px-3 py-2 text-sm text-muted-foreground">and {(waiting.length - SHOW).toLocaleString()} more waiting</li>}
     </ul>

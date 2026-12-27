@@ -83,6 +83,7 @@ interface AppState {
   copyRest: boolean // with an output folder: copy the files that were not compressed there too
   hdrFound: number // HDR videos seen by the report check, -1 while unknown
   results: Record<number, ResultItem>
+  viewing: number | null // the file open in the viewer
   recycled: Recycled | null
   since: number
   total: number
@@ -125,6 +126,7 @@ export const useApp = create<AppState>()((set) => ({
   copyRest: true,
   hdrFound: -1,
   results: {},
+  viewing: null,
   recycled: null,
   since: 0,
   total: 0,
@@ -145,6 +147,9 @@ export const useApp = create<AppState>()((set) => ({
       outDirUsed: "",
     }),
 }))
+
+// Opens a scanned file in the in-app viewer.
+export const view = (id: number) => useApp.setState({ viewing: id })
 
 // Keeps your place and your picks when the page is reloaded. It lives in this browser tab only.
 const SAVE_KEY = "cc-state-v1"

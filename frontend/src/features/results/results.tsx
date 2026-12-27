@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { FileName } from "@/shared/components/file-name"
 import { FolderOpen } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
@@ -166,7 +167,9 @@ export function Results() {
         <div className="mt-2 max-h-64 overflow-auto rounded-lg bg-muted/50 text-sm">
           {list.map((r) => (
             <div key={r.id} className="flex gap-3 border-b border-border px-3 py-1.5 last:border-0">
-              <span className="flex-1 truncate">{r.name}</span>
+              <span className="flex min-w-0 flex-1">
+                <FileName id={r.id} name={r.name} />
+              </span>
               <span className="whitespace-nowrap text-muted-foreground">
                 {r.new_size != null && (r.status === "ok" || r.status === "warn")
                   ? `${fmt(r.size)} to ${fmt(r.new_size)}`

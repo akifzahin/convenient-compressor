@@ -114,7 +114,7 @@ def test_save_to_another_folder(page, media, tmp_path):
     open_row(page, "Save to")
     card(page, "A folder I pick").click()
     button(page, "Choose").click()
-    X
+    page.get_by_role("button", name=re.compile("^Drive C")).click()
     expect(button(page, "New folder")).to_be_visible()
     button(page, "Cancel").click()
     page.get_by_placeholder("Folder for the smaller copies").fill(str(out))
@@ -161,6 +161,12 @@ def test_report_ranks_by_savings(page, media):
     expect(page.get_by_text("What's worth compressing")).to_be_visible(timeout=90000)
     expect(page.get_by_text(re.compile("You could free about"))).to_be_visible(timeout=60000)
     expect(page.get_by_text(re.compile("→ about ")).first).to_be_visible()
+    page.get_by_role("button", name=re.compile(": 3 files,")).click()
+    page.get_by_role("button", name="clip.mp4", exact=True).last.click()
+    viewer = page.get_by_role("dialog", name="clip.mp4")
+    expect(viewer.locator("video").or_(viewer.get_by_role("button", name="Open in my video player"))).to_be_visible()
+    button(page, "Close").click()
+    expect(viewer).to_have_count(0)
 
 
 def test_stop_after_and_skip_are_offered(page, media):

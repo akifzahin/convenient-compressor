@@ -8,7 +8,7 @@ import { SpecialNote } from "@/features/report/special-note"
 import { TypeSplit } from "@/features/report/type-split"
 import { SpaceMap } from "@/features/report/space-map"
 import { BigFiles } from "@/features/report/big-files"
-import { TimelineGrid } from "@/features/report/timeline-grid"
+import { DayCalendar } from "@/features/report/day-calendar"
 import { SizeCards } from "@/features/report/size-cards"
 import { FindCopies } from "@/features/report/find-copies"
 import { Hero } from "@/shared/components/hero"
@@ -67,10 +67,8 @@ export function Report() {
         <Tally />
         <WorthChart items={all} savings={savings} progress={progress} percent={percent} onPick={pick} />
         <SpaceMap key={all.length} items={all} onPick={pick} />
-        <div className="grid gap-5 md:grid-cols-2">
-          <BigFiles items={all} savings={savings} onPick={pick} />
-          <TimelineGrid items={all} />
-        </div>
+        <BigFiles items={all} savings={savings} onPick={pick} />
+        <DayCalendar items={all} />
       </div>
 
       <div className="mt-10">

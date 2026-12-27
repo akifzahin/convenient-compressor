@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react"
-import { ArrowLeft, ChevronRight, FolderOpen } from "lucide-react"
+import { ArrowLeft, ChevronRight, Eye, FolderOpen } from "lucide-react"
 import { ReportCard } from "@/features/report/report-card"
 import { squarify } from "@/features/report/squarify"
 import type { Item } from "@/shared/lib/api"
 import { Button } from "@/shared/ui/button"
 import { fmt } from "@/shared/lib/format"
 import { useWidth } from "@/shared/hooks/use-width"
+import { view } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
 
 const HEIGHT = 260
@@ -197,6 +198,11 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
               {sel.into !== null && (
                 <Button variant="outline" size="sm" onClick={() => open(sel)}>
                   <FolderOpen className="size-4" /> Look inside
+                </Button>
+              )}
+              {sel.entries.length === 1 && (
+                <Button variant="outline" size="sm" onClick={() => view(sel.entries[0].item.id)}>
+                  <Eye className="size-4" /> View
                 </Button>
               )}
               <Button size="sm" onClick={() => onPick(sel.entries.map((e) => e.item), sel.name)}>

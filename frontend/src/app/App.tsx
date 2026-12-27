@@ -9,6 +9,7 @@ import { Select } from "@/features/select/select"
 import { Setup } from "@/features/setup/setup"
 import { Welcome } from "@/features/welcome/welcome"
 import { ErrorScreen } from "@/shared/components/error-screen"
+import { Viewer } from "@/shared/components/viewer"
 import { api } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
@@ -37,6 +38,7 @@ export default function App() {
         {step === "progress" && <ProgressScreen />}
         {step === "results" && <Results />}
       </ErrorScreen>
+      <Viewer />
     </Shell>
   )
 }
