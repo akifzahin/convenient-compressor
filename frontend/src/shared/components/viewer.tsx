@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Maximize, Pause, Play, Volume2, VolumeX, X } from "lucide-react"
 import { Button } from "@/shared/ui/button"
+import { Progress } from "@/shared/ui/progress"
 import { api, type Kind } from "@/shared/lib/api"
 import { clock } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
@@ -10,6 +11,7 @@ interface Media {
   name?: string
   kind?: Kind
   error?: string
+  format?: string
 }
 
 // The browser's video with controls in the app's colours.
@@ -77,16 +79,44 @@ function Player({ src, onFail }: { src: string; onFail: () => void }) {
   )
 }
 
+interface Copy {
+  state: "working" | "ready" | "failed"
+  pct?: number
+  error?: string
+}
+
 function Content({ id, media }: { id: number; media: Media }) {
   const [failed, setFailed] = useState(false)
   const [still, setStill] = useState("")
   const [msg, setMsg] = useState("")
+  const [copy, setCopy] = useState<Copy | null>(null)
+  const asked = useRef(false)
+  const working = copy?.state === "working"
 
   // Pictures the browser can't draw (HEIC, TIFF) are shown as a JPEG made by the engine.
   const fallback = () => {
     setFailed(true)
     void api<{ src?: string }>("/api/thumb", { id, big: true }).then((r) => setStill(r.src ?? ""))
   }
+  // A video it can't play gets a temporary copy that it can.
+  const convert = () => {
+    if (asked.current) return
+    asked.current = true
+    fallback()
+    void api<Copy>("/api/playable", { id, action: "start" }).then(setCopy)
+  }
+  useEffect(() => {
+    if (!working) return
+    const timer = window.setInterval(() => void api<Copy>("/api/playable", { id, action: "status" }).then(setCopy), 500)
+    return () => window.clearInterval(timer)
+  }, [id, working])
+  // Closing the pop-up stops the work and throws the copy away.
+  useEffect(
+    () => () => {
+      if (asked.current) void api("/api/playable", { id, action: "cancel" })
+    },
+    [id],
+  )
   const openOutside = async () => {
     const r = await api<{ error?: string }>("/api/openfile", { id })
     setMsg(r.error ?? "")
@@ -95,12 +125,31 @@ function Content({ id, media }: { id: number; media: Media }) {
   if (media.kind === "image") {
     return <img src={failed ? still || undefined : media.url} alt={media.name} onError={failed ? undefined : fallback} className="mx-auto max-h-[72vh] rounded-xl" />
   }
-  if (!failed) return <Player src={media.url ?? ""} onFail={fallback} />
+  if (!failed) return <Player src={media.url ?? ""} onFail={convert} />
+  const format = media.format ? `saved as ${media.format}` : "in a format"
+  if (copy?.state === "ready") {
+    return (
+      <div className="space-y-2">
+        <Player src={`${media.url}&copy=1`} onFail={() => setCopy({ state: "failed", error: "The copy wouldn't play either." })} />
+        <p className="text-sm text-muted-foreground">
+          This video is {format} your browser can't play, so you're watching a temporary copy. Your original is unchanged.
+        </p>
+      </div>
+    )
+  }
   return (
     <div className="space-y-3 text-center">
       {still && <img src={still} alt="" className="mx-auto max-h-80 rounded-xl" />}
-      <p>This video can't be played inside the app.</p>
-      <Button onClick={() => void openOutside()}>Open in my video player</Button>
+      <p>This video is {format} your browser can't play.</p>
+      {copy?.state === "failed" ? (
+        <p className="text-sm text-destructive">{copy.error}</p>
+      ) : (
+        <div className="mx-auto max-w-sm space-y-1">
+          <Progress value={copy?.pct || null} aria-label="Making a playable copy" />
+          <p className="text-sm text-muted-foreground">Making a temporary copy to play{copy?.pct ? `: ${Math.round(copy.pct)}%` : ""}</p>
+        </div>
+      )}
+      <Button variant="outline" onClick={() => void openOutside()}>Open in my video player</Button>
       {msg && <p className="text-sm text-destructive">{msg}</p>}
     </div>
   )

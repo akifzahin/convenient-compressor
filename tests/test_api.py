@@ -193,3 +193,28 @@ def test_viewer_reads_a_scanned_file_in_pieces(api, app, photos):
             raise AssertionError("opened without its key")
         except urllib.error.HTTPError as e:
             assert e.code == 403
+
+
+def test_viewer_makes_a_playable_copy(api, app, video_dir):
+    import time
+    import urllib.request
+    item = api("/api/scan", {"kind": "video", "folders": [video_dir], "recursive": True})["items"][0]
+    with open(item["path"], "rb") as f:
+        before = f.read()
+    media = api("/api/mediaurl", {"id": item["id"]})
+    assert media["format"]
+    state = api("/api/playable", {"id": item["id"], "action": "start"})
+    for _ in range(600):
+        if state["state"] != "working":
+            break
+        time.sleep(0.1)
+        state = api("/api/playable", {"id": item["id"], "action": "status"})
+    assert state["state"] == "ready", state
+    url = "http://127.0.0.1:%d%s&copy=1" % (app, media["url"])
+    with urllib.request.urlopen(url, timeout=30) as r:
+        assert r.headers["Content-Type"] == "video/mp4"
+        assert b"ftyp" in r.read(64)
+    api("/api/playable", {"id": item["id"], "action": "cancel"})
+    assert api("/api/playable", {"id": item["id"], "action": "status"})["state"] == "failed"
+    with open(item["path"], "rb") as f:
+        assert f.read() == before

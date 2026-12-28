@@ -19,7 +19,7 @@ from .delete import delete_originals
 from .desktop import open_ui
 from .dups import open_path
 from .estimate import QE, quick_est
-from . import copies, insights
+from . import copies, insights, playable
 from .special import special_check
 from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_fixable, ff_gpu_ok, ff_set_custom, ff_too_new, ff_version, ffinstall_run, find_ffmpeg
 from .images import MAX_SIDES, _inside, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
@@ -310,9 +310,11 @@ class H(BaseHTTPRequestHandler):
             it, key = None, ""
         if not it or not hmac.compare_digest(key.encode("utf-8"), media_key(self.token, it).encode("ascii")):
             return self._send(403, b"forbidden", "text/plain")
+        copy = q.get("copy") == ["1"]
+        path = playable.ready_path(it["id"]) if copy else it["path"]
         try:
-            size = os.path.getsize(it["path"])
-            f = open(it["path"], "rb")
+            size = os.path.getsize(path)
+            f = open(path, "rb")
         except OSError:
             return self._send(404, b"not found", "text/plain")
         LAST_SEEN[0] = time.time()
@@ -322,7 +324,7 @@ class H(BaseHTTPRequestHandler):
             left = max(0, end - start + 1)
             try:
                 self.send_response(206 if span else 200)
-                self.send_header("Content-Type", media_type(it["path"]))
+                self.send_header("Content-Type", media_type(path))
                 self.send_header("Content-Length", str(left))
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Cache-Control", "no-store")
@@ -568,7 +570,17 @@ class H(BaseHTTPRequestHandler):
                 if not it or not os.path.exists(it["path"]):
                     return self._json({"error": "That file is no longer there."})
                 return self._json({"url": "/api/media?id=%d&k=%s" % (it["id"], media_key(self.token, it)),
-                                   "name": it["name"], "kind": it["kind"]})
+                                   "name": it["name"], "kind": it["kind"],
+                                   "format": probe_video(it["path"]).get("c", "") if it["kind"] == "video" else ""})
+            if path == "/api/playable":
+                it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
+                action = body.get("action")
+                if action == "cancel":
+                    playable.clear()
+                    return self._json({"ok": True})
+                if not it or it["kind"] != "video" or not os.path.exists(it["path"]):
+                    return self._json({"state": "failed", "error": "That file is no longer there."})
+                return self._json(playable.start(it) if action == "start" else playable.status(it["id"]))
             if path == "/api/openfile":
                 it = ITEMS.get(body.get("id")) if isinstance(body.get("id"), int) else None
                 if not it or not os.path.exists(it["path"]):
@@ -702,6 +714,7 @@ def main():
     H.token = "dev" if DEV else secrets.token_urlsafe(16)
     srv = ThreadingHTTPServer(("127.0.0.1", 8765 if DEV else 0), H)
     H.port = srv.server_address[1]
+    playable.clear()  # a copy left behind by a closed window
     url = "http://127.0.0.1:%d/" % H.port
     LOG.info("=== Convenient Compressor %s starting: Python %s, %s, port %d", VERSION, sys.version.split()[0], platform.platform(), H.port)
     db()

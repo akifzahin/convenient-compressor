@@ -6,7 +6,7 @@ import { fmt } from "@/shared/lib/format"
 import { cn } from "@/shared/lib/utils"
 
 const STRENGTH = [0, 30, 52, 76, 100]
-const LIST = 100
+const LIST = 100 // rows added each time you reach the bottom of a day
 
 const dayKey = (d: Date) => d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate()
 const label = (d: Date) => d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
@@ -32,6 +32,7 @@ export function DayCalendar({ items }: { items: Item[] }) {
   }, [items])
   const [pickedYear, setYear] = useState<number | null>(null)
   const [day, setDay] = useState("")
+  const [shown, setShown] = useState(LIST)
   if (!data.years.length) return null
   const year = pickedYear !== null && data.years.includes(pickedYear) ? pickedYear : data.years[0]
 
@@ -72,7 +73,10 @@ export function DayCalendar({ items }: { items: Item[] }) {
                 title={text}
                 aria-label={text}
                 aria-pressed={day === dayKey(d)}
-                onClick={() => setDay(dayKey(d))}
+                onClick={() => {
+                  setDay(dayKey(d))
+                  setShown(LIST)
+                }}
                 className={cn("size-3.5 rounded-[3px] hover:ring-2 hover:ring-ring", day === dayKey(d) && "ring-2 ring-foreground")}
                 style={style}
               />
@@ -94,8 +98,16 @@ export function DayCalendar({ items }: { items: Item[] }) {
           <p className="text-sm font-semibold">
             {label(new Date((chosen.items[0].mtime ?? 0) * 1000))}: {files(chosen.items.length)}, {fmt(chosen.bytes)}
           </p>
-          <ul className="mt-2 max-h-64 overflow-y-auto">
-            {chosen.items.slice(0, LIST).map((f) => (
+          <ul
+            key={day}
+            aria-label="Files from this day"
+            className="mt-2 max-h-64 overflow-y-auto"
+            onScroll={(e) => {
+              const list = e.currentTarget
+              if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) setShown((n) => Math.min(n + LIST, chosen.items.length))
+            }}
+          >
+            {chosen.items.slice(0, shown).map((f) => (
               <li key={f.id} className="flex items-center gap-3 border-t py-1.5 text-sm">
                 <span className="flex min-w-0 flex-1">
                   <FileName id={f.id} name={f.name} />
@@ -104,7 +116,7 @@ export function DayCalendar({ items }: { items: Item[] }) {
               </li>
             ))}
           </ul>
-          {chosen.items.length > LIST && <p className="mt-2 text-xs text-muted-foreground">and {(chosen.items.length - LIST).toLocaleString()} more</p>}
+          {chosen.items.length > shown && <p className="mt-2 text-xs text-muted-foreground">Scroll for {(chosen.items.length - shown).toLocaleString()} more</p>}
         </div>
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">Click a green square to see that day's files.</p>
