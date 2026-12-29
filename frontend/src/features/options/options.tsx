@@ -29,7 +29,7 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, skipTest, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [estPct, setEstPct] = useState<number | null>(null)
@@ -39,7 +39,7 @@ export function Options() {
 
   const vpreset = presetFor(vres, vq)
   const video = useMemo(() => ({ h: vres, fps: vfps, crf: vq, audio: vaudio }), [vres, vfps, vq, vaudio])
-  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, skipEff, stopAfter }
+  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, skipEff, skipTest, stopAfter }
 
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
@@ -125,7 +125,7 @@ export function Options() {
     setMsg("")
     await api("/api/qecancel")
     const dir = outMode === "other" ? outDir.trim() : ""
-    const r = await api<StartResp>("/api/start", {
+    const body = {
       preset,
       outdir: dir,
       roots: folders,
@@ -133,9 +133,10 @@ export function Options() {
       video,
       ids,
       settings: { react: true, folders, files, recursive, ...choices },
-      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, skip_efficient: skipEff, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, skip_efficient: skipEff, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
-    })
+    }
+    const r = await api<StartResp>("/api/start", body)
     setBusy(false)
     if (r.error) {
       setMsg(r.error)
@@ -146,7 +147,7 @@ export function Options() {
       return
     }
     void api("/api/settings", { set: choices })
-    patch({ step: "progress", recycle: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
+    patch({ step: "progress", lastStart: body, earlier: {}, recycle: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
   }
 
   const goal = goalOf({ preset, imgfmt, maxside, vres, vfps, vq, vaudio, vcodec, vspeed }, !!ff?.gpu, totals.photos > 0, totals.videos > 0)

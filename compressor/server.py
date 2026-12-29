@@ -450,6 +450,7 @@ class H(BaseHTTPRequestHandler):
                                vcodec=o.get("vcodec") if o.get("vcodec") in CODECS else "hevc",
                                maxside=o.get("maxside") if o.get("maxside") in MAX_SIDES else 0,
                                recycle=o.get("recycle") is True, skip_efficient=o.get("skip_efficient") is True,
+                               skip_test=o.get("skip_test") is True,
                                stop_after=max(0.0, min(1000.0, float(o.get("stop_after") or 0))))
                     ENC_METHOD[0] = OPT["effort"]
                 except (TypeError, ValueError):
@@ -479,6 +480,11 @@ class H(BaseHTTPRequestHandler):
                 if not isinstance(want, list):
                     return self._json({"error": "Nothing selected. Scan first."})
                 want = {w for w in want if isinstance(w, int)}
+                if not OPT["skip_test"]:  # "compress anyway": put back what the short test left alone
+                    for i in want:
+                        if i in ITEMS and ITEMS[i].pop("test_skip", False):
+                            ITEMS[i].update(status="pending", msg="")
+                            ITEMS[i].pop("copied", None)
                 ids = [i for i, it in ITEMS.items() if i in want and it["status"] in ("pending", "cancelled")]
                 # an output folder inside a chosen folder holds earlier results: don't compress those again
                 if outdir and not any(_inside(r, outdir) for r in roots):

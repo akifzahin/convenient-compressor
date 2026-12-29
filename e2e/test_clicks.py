@@ -213,3 +213,21 @@ def test_progress_screen_has_files_and_log(page, media):
     button(page, "Resume").click()
     expect(page.get_by_text("Compression complete")).to_be_visible(timeout=240000)
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("done "))
+
+
+def test_a_video_left_alone_by_the_test_can_be_compressed_anyway(page, tmp_path):
+    folder = tmp_path / "long"
+    folder.mkdir()
+    # already very low quality, so compressing it again can't make it smaller
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
+                    "-vf", "noise=alls=40:allf=t", "-t", "125", "-c:v", "libx264", "-preset", "veryfast", "-crf", "40",
+                    "-pix_fmt", "yuv420p", str(folder / "long.mp4")], check=True)
+    to_options(page, folder)
+    open_row(page, "Videos")
+    page.get_by_text("Advanced", exact=True).click()
+    page.get_by_label("Skip videos that are already small for their length").uncheck()
+    compress(page)
+    expect(page.get_by_text("Left alone after a short test")).to_be_visible()
+    button(page, "Compress anyway").click()
+    expect(page.get_by_text("Compression complete")).to_be_visible(timeout=180000)
+    expect(button(page, "Compress anyway")).to_be_hidden()
