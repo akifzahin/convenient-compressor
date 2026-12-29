@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, move-from-android]
   pull_request:
 
 jobs:

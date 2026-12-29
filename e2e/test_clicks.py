@@ -213,3 +213,12 @@ def test_progress_screen_has_files_and_log(page, media):
     button(page, "Resume").click()
     expect(page.get_by_text("Compression complete")).to_be_visible(timeout=240000)
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("done "))
+
+
+def test_move_from_android_opens_and_closes(page):
+    button(page, "Start").click()
+    button(page, "Move from Android").click()
+    dialog = page.get_by_role("dialog", name="Move from Android")
+    expect(dialog).to_be_visible()
+    button(page, "Close").click()
+    expect(dialog).to_be_hidden()

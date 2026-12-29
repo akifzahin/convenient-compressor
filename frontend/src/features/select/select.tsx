@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FileVideo, Folder, FolderOpen, Image as ImageIcon, X, type LucideIcon } from "lucide-react"
+import { FileVideo, Folder, FolderOpen, Image as ImageIcon, Smartphone, X, type LucideIcon } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { Checkbox } from "@/shared/ui/checkbox"
@@ -7,6 +7,7 @@ import { Input } from "@/shared/ui/input"
 import { FolderBrowser } from "@/shared/components/folder-browser"
 import { ScanPanel } from "@/shared/components/scan-panel"
 import { baseName, dirName } from "@/shared/lib/format"
+import { PhoneDialog } from "@/features/select/phone-dialog"
 import { scanAndRoute } from "@/features/select/scan"
 import { useApp } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
@@ -39,6 +40,7 @@ export function Select() {
   const [msg, setMsg] = useState("")
   const [busy, setBusy] = useState(false)
   const [browse, setBrowse] = useState(false)
+  const [phone, setPhone] = useState(false)
   const count = folders.length + files.length
   const empty = count === 0
 
@@ -72,6 +74,14 @@ export function Select() {
           onClick={() => setBrowse(true)}
         >
           {empty ? "Browse your computer" : "Add more"}
+        </Button>
+        <Button
+          size="lg"
+          className={cn("ml-3 h-12 rounded-xl bg-data px-6 text-base text-white hover:bg-data/85 dark:text-black", empty && "mt-5")}
+          onClick={() => setPhone(true)}
+        >
+          <Smartphone />
+          Move from Android
         </Button>
         <div className="mt-4">
           {showPaste ? (
@@ -127,6 +137,8 @@ export function Select() {
       </div>
       <ScanPanel />
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
+
+      {phone && <PhoneDialog onClose={() => setPhone(false)} />}
 
       {browse && (
         <FolderBrowser
