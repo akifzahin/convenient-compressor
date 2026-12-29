@@ -272,7 +272,8 @@ def _run_ff(cmd, item, cancel, dur):
     return rc, errs
 
 
-_NO_CARD_RESIZE = set()  # FFmpeg copies where resizing on the card failed but the ordinary way worked
+_CARD_RESIZE_FAILS = {}  # FFmpeg copy -> files in a row that only worked without resizing on the card
+_CARD_RESIZE_LIMIT = 3  # one odd file says nothing; this many in a row means this FFmpeg can't do it
 
 
 def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=None, ss=None):
@@ -281,11 +282,11 @@ def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=Non
     dur = info.get("d") or 0
     if secs and dur:
         dur = min(dur, secs)
-    on_card = card_can_resize(mode, info) and ff not in _NO_CARD_RESIZE
+    on_card = card_can_resize(mode, info) and _CARD_RESIZE_FAILS.get(ff, 0) < _CARD_RESIZE_LIMIT
     rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, True, codec, ss, on_card), item, cancel, dur)
     note = ""
     if rc != 0 and on_card and not _AUDIO_TROUBLE.search(" ".join(errs[-6:])):  # do it the ordinary way instead
-        LOG.info("resizing on the graphics card failed for %s: %s", src, errs[-3:])
+        LOG.info("resizing on the graphics card failed for %s: %s", src, errs[-12:])
         on_card = False
         try:
             os.remove(out)
@@ -294,7 +295,9 @@ def encode_ff(ff, item, src, out, vkey, mode, info, cancel, secs=None, codec=Non
         item["pct"] = 0.0
         rc, errs = _run_ff(ff_cmd(ff, src, out, vkey, mode, info, secs, True, codec, ss), item, cancel, dur)
         if rc == 0:
-            _NO_CARD_RESIZE.add(ff)  # it works without, so don't try again with every file
+            _CARD_RESIZE_FAILS[ff] = _CARD_RESIZE_FAILS.get(ff, 0) + 1
+    elif rc == 0 and on_card:
+        _CARD_RESIZE_FAILS.pop(ff, None)
     if rc != 0 and _AUDIO_TROUBLE.search(" ".join(errs[-6:])):
         try:
             os.remove(out)
