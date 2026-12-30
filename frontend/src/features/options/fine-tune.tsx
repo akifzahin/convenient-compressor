@@ -103,7 +103,7 @@ export function FineTune({
   videoEst: { crf: number; before: number; after: number } | null
   onBrowse: () => void
 }) {
-  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, skipEff, hdrFound, patch } = useApp()
+  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, skipEff, skipTest, hdrFound, patch } = useApp()
   const [open, setOpen] = useState("")
   const toggle = (name: string) => () => setOpen(open === name ? "" : name)
   const title = <T extends string>(list: Opt<T>[], v: T) => list.find((o) => o.value === v)?.title ?? v
@@ -209,6 +209,10 @@ export function FineTune({
             <label className="mt-2 flex items-start gap-2.5 text-sm">
               <Checkbox className="mt-0.5" checked={skipEff} onCheckedChange={(v) => patch({ skipEff: v === true })} />
               <span>Skip videos that are already small for their length</span>
+            </label>
+            <label className="mt-2 flex items-start gap-2.5 text-sm">
+              <Checkbox className="mt-0.5" checked={skipTest} onCheckedChange={(v) => patch({ skipTest: v === true })} />
+              <span>Try short pieces first and skip videos that would barely shrink</span>
             </label>
           </details>
         </Row>

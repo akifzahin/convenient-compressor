@@ -7,7 +7,7 @@ import { Hero } from "@/shared/components/hero"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { RunLog } from "@/shared/components/run-log"
 import { Tally } from "@/shared/components/tally"
-import { api, type DeleteResp } from "@/shared/lib/api"
+import { api, type DeleteResp, type StartResp } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
 import { useApp } from "@/shared/lib/store"
 import { ShutdownNotice } from "@/features/results/shutdown-notice"
@@ -15,12 +15,14 @@ import { ShutdownNotice } from "@/features/results/shutdown-notice"
 const isDone = (s: string) => s === "ok" || s === "warn" || s === "done"
 
 export function Results() {
-  const { results, outDirUsed, allItems, recycled, more, patch } = useApp()
+  const { results, earlier, lastStart, outDirUsed, allItems, recycled, more, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
   const [delDone, setDelDone] = useState(false)
 
-  const list = Object.values(results)
+  const all = { ...earlier, ...results }
+  const list = Object.values(all)
+  const testSkipped = list.filter((r) => r.test_skip)
   const compressed = list.filter((r) => (r.status === "ok" || r.status === "warn") && r.new_size != null)
   const before = compressed.reduce((s, r) => s + r.size, 0)
   const saved = compressed.reduce((s, r) => s + r.size - (r.new_size ?? 0), 0)
@@ -33,17 +35,29 @@ export function Results() {
 
   const backToReport = () => {
     const rest = Object.fromEntries(Object.entries(allItems).filter(([id]) => !finished.has(Number(id)))) as typeof allItems
-    patch({ allItems: rest, items: rest, scope: "", results: {}, since: 0, total: 0, outDirUsed: "", step: "report" })
+    patch({ allItems: rest, items: rest, scope: "", results: {}, earlier: {}, since: 0, total: 0, outDirUsed: "", step: "report" })
   }
 
   const copied = list.filter((r) => r.copied).length
   const freed = delDone || !!recycled
 
   // Keeps the folders you picked, so you can change them and go again.
-  const backToSelect = () => patch({ step: "select", items: {}, allItems: {}, scope: "", results: {}, since: 0, total: 0, outDirUsed: "" })
+  const backToSelect = () => patch({ step: "select", items: {}, allItems: {}, scope: "", results: {}, earlier: {}, since: 0, total: 0, outDirUsed: "" })
 
   const first = list.find((r) => r.new_path)
   const folder = outDirUsed || (first?.new_path ? dirName(first.new_path) : "")
+
+  const compressAnyway = async (id: number) => {
+    if (!lastStart || !allItems[id]) return
+    const kept = Object.fromEntries(Object.entries(all).filter(([k]) => Number(k) !== id))
+    const opts = { ...(lastStart.opts as object), skip_test: false, skip_efficient: false, recycle: false, stop_after: 0, after: "none" }
+    const r = await api<StartResp>("/api/start", { ...lastStart, ids: [id], opts, force: true })
+    if (r.error) {
+      setMsg(r.error)
+      return
+    }
+    patch({ step: "progress", items: { [id]: allItems[id] }, earlier: kept, results: {}, since: 0, total: 1, recycled: null, startedAt: Date.now() })
+  }
 
   const openFolder = async () => {
     const r = await api<{ error?: string }>("/api/reveal", { path: folder })
@@ -99,6 +113,31 @@ export function Results() {
           </div>
         </CardContent>
       </Card>
+
+      {testSkipped.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>Left alone after a short test</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p className="text-muted-foreground">Compressing these would probably save almost nothing.</p>
+            <div className="max-h-64 overflow-auto">
+              {testSkipped.map((r) => (
+                <div key={r.id} className="flex items-center gap-3 border-b border-border py-1.5 last:border-0">
+                  <span className="flex min-w-0 flex-1">
+                    <FileName id={r.id} name={r.name} />
+                  </span>
+                  <span className="whitespace-nowrap text-muted-foreground">{fmt(r.size)}</span>
+                  <Button variant="outline" size="sm" onClick={() => compressAnyway(r.id)}>
+                    Compress anyway
+                  </Button>
+                </div>
+              ))}
+            </div>
+            {msg && !folder && <p className="text-destructive">{msg}</p>}
+          </CardContent>
+        </Card>
+      )}
 
       {folder && (
         <div className="mt-4 rounded-xl border bg-card p-4">

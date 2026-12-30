@@ -73,6 +73,9 @@ interface AppState {
   recycle: boolean
   skipEff: boolean // leave videos that are already small for their length
   stopAfter: number // hours, 0 = run until done
+  skipTest: boolean // try short pieces first and leave videos that would barely shrink
+  lastStart: Record<string, unknown> | null // what the last run was started with, for "Compress anyway"
+  earlier: Record<number, ResultItem> // results of the runs before a "Compress anyway"
   vspeed: VSpeed
   imgfmt: ImgFmt
   vcodec: VCodec
@@ -116,6 +119,9 @@ export const useApp = create<AppState>()((set) => ({
   recycle: false,
   skipEff: true,
   stopAfter: 0,
+  skipTest: true,
+  lastStart: null,
+  earlier: {},
   vspeed: "cpu",
   imgfmt: "webp",
   vcodec: "hevc",
@@ -142,6 +148,7 @@ export const useApp = create<AppState>()((set) => ({
       allItems: {},
       scope: "",
       results: {},
+      earlier: {},
       since: 0,
       total: 0,
       outDirUsed: "",
@@ -156,6 +163,7 @@ const SAVE_KEY = "cc-state-v1"
 const SAVED = [
   "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanNote", "items", "allItems", "scope",
   "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "copyRest", "hdrFound", "skipEff", "stopAfter", "results",
+  "skipTest", "lastStart", "earlier",
   "since", "total", "recycled", "startedAt", "outDirUsed",
 ] as const
 

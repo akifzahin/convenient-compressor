@@ -10,6 +10,7 @@ import threading
 import time
 from collections import namedtuple
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from . import skiptest
 from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
@@ -782,6 +783,17 @@ def process_video(item):
             if why:
                 item.update(status="skipped", msg=why)
                 return
+        if OPT["skip_test"] and ff:
+            JOB["cur"] = item["id"]
+            item.update(pct=0.0, started=time.time())
+            LOG.info("trying short pieces of %s first", path)
+            mode = "gpu" if JOB["gpu"] and not JOB["gpu_broken"] else ("slow" if OPT.get("vmode") == "slow" else "cpu")
+            ratio = skiptest.guess_ratio(ff, path, item["size"], JOB.get("vspec") or JOB["vkey"], mode, info, None, cancel)
+            if ratio is not None:
+                LOG.info("guess for %s: about %d%% of the original size", path, round(ratio * 100))
+                if ratio >= skiptest.SKIP_AT:
+                    item.update(status="skipped", test_skip=True, msg="short test pieces barely shrank, so it was left alone")
+                    return
         target, reserved, skip = alloc_target(path, psuffix, ".mp4")
         if skip:
             item.update(status="skipped", msg=skip)

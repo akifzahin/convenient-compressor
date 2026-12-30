@@ -13,7 +13,7 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 
 ## Layout
 - `convenient_compressor.py`: tiny start-up file (folder pickers, --selftest, calls main).
-- `compressor/`: the backend, one module per job: core (config, shared state), state (logging + SQLite), probe, ffmpeg, images, phone, reports, delete, estimate, special, dups, turbo, desktop, selftest, server (HTTP API + main). Imports only go downwards, never in a circle.
+- `compressor/`: the backend, one module per job: core (config, shared state), state (logging + SQLite), probe, ffmpeg, images, phone, reports, skiptest, delete, estimate, special, dups, turbo, desktop, selftest, server (HTTP API + main). Imports only go downwards, never in a circle.
 - `tests/`: pytest tests that run the real server and engine against a temp data folder.
 - `frontend/src/app`: entry (`main.tsx`), `App.tsx` step router, `shell.tsx`, global CSS/theme.
 - `frontend/src/features/<name>`: one folder per screen (welcome, select, setup, report, options, progress, results) with feature-only components.

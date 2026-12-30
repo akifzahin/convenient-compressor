@@ -23,6 +23,7 @@ export interface ResultItem extends Item {
   new_size: number | null
   new_path?: string
   copied?: boolean // put in the output folder as it was
+  test_skip?: boolean // short test pieces barely shrank, so it was not compressed
 }
 
 export interface Cur {
