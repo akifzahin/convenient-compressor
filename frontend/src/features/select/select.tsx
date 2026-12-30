@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FileVideo, Folder, FolderOpen, Image as ImageIcon, Smartphone, X, type LucideIcon } from "lucide-react"
+import { FileVideo, Folder, FolderOpen, Image as ImageIcon, Monitor, X, type LucideIcon } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { ContinueButton } from "@/shared/components/continue-button"
 import { Checkbox } from "@/shared/ui/checkbox"
@@ -7,6 +7,7 @@ import { Input } from "@/shared/ui/input"
 import { FolderBrowser } from "@/shared/components/folder-browser"
 import { ScanPanel } from "@/shared/components/scan-panel"
 import { baseName, dirName } from "@/shared/lib/format"
+import { AndroidIcon } from "@/features/select/android-icon"
 import { PhoneDialog } from "@/features/select/phone-dialog"
 import { scanAndRoute } from "@/features/select/scan"
 import { useApp } from "@/shared/lib/store"
@@ -73,6 +74,7 @@ export function Select() {
           className={cn("h-12 rounded-xl px-8 text-base", empty && "mt-5")}
           onClick={() => setBrowse(true)}
         >
+          <Monitor />
           {empty ? "Browse your computer" : "Add more"}
         </Button>
         <Button
@@ -80,7 +82,7 @@ export function Select() {
           className={cn("ml-3 h-12 rounded-xl bg-data px-6 text-base text-white hover:bg-data/85 dark:text-black", empty && "mt-5")}
           onClick={() => setPhone(true)}
         >
-          <Smartphone />
+          <AndroidIcon className="size-5" />
           Move from Android
         </Button>
         <div className="mt-4">

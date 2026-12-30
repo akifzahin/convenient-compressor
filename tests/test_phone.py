@@ -11,6 +11,28 @@ def test_devices_are_read_from_adb_output():
     ]
 
 
+def test_scanning_the_qr_pairs_and_connects_by_itself(monkeypatch):
+    calls = []
+    phone.new_qr()
+    name, password = phone.PAIRING["name"], phone.PAIRING["password"]
+
+    def run(args, timeout=30):
+        calls.append(args)
+        if args[0] == "mdns":
+            return "List of discovered mdns services\n%s\t_adb-tls-pairing._tcp\t192.168.0.5:1\nadb-X\t_adb-tls-connect._tcp.\t192.168.0.5:2" % name
+        return {"devices": "List of devices attached", "pair": "Successfully paired to x", "connect": "connected to x"}[args[0]]
+
+    monkeypatch.setattr(phone, "find_adb", lambda: "adb")
+    monkeypatch.setattr(phone, "_run", run)
+    phone.status()
+    assert ["pair", "192.168.0.5:1", password] in calls and ["connect", "192.168.0.5:2"] in calls
+
+
+def test_qr_is_a_square_grid():
+    grid = phone.new_qr()["qr"]
+    assert len(grid) == 29 and all(len(row) == 29 for row in grid)
+
+
 def test_bad_input_never_reaches_adb(monkeypatch):
     monkeypatch.setattr(phone, "_run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("adb was called")))
     assert "error" in phone.pair("--help", "123456")

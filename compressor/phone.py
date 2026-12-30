@@ -1,6 +1,7 @@
 """Move from Android, step 1: get Google's adb tool and pair/connect a phone over Wi-Fi."""
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import tempfile
 import urllib.request
 import zipfile
 
+from . import qr
 from .core import DATA_DIR, LOG
 
 NOWIN = 0x08000000 if os.name == "nt" else 0
@@ -15,6 +17,7 @@ TOOLS_DIR = os.path.join(DATA_DIR, "platform-tools")
 _OS = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, "linux")
 TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-%s.zip" % _OS
 INSTALL = {"state": "idle", "pct": 0, "error": ""}
+PAIRING = {"name": "", "password": ""}  # what the QR code on screen says
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]*:\d{1,5}")
 
 
@@ -68,11 +71,50 @@ def parse_devices(text):
     return out
 
 
+def new_qr():
+    """A fresh pairing code to show as a QR. The phone then announces itself on the Wi-Fi under this name."""
+    PAIRING.update(name="cc-" + secrets.token_hex(4), password=secrets.token_hex(5))
+    return {"qr": qr.matrix("WIFI:T:ADB;S:%s;P:%s;;" % (PAIRING["name"], PAIRING["password"]))}
+
+
+def parse_services(text):
+    """'adb mdns services': the phones announcing themselves on this Wi-Fi."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and "_adb" in parts[1] and ADDRESS.fullmatch(parts[2]):
+            kind = "pairing" if "pairing" in parts[1] else "connect"
+            out.append({"name": parts[0], "kind": kind, "address": parts[2]})
+    return out
+
+
+def _services():
+    return parse_services(_run(["mdns", "services"]))
+
+
+def _auto():
+    """Finish a QR pairing if the phone has scanned it, then connect to any phone that is already paired."""
+    found = _services()
+    for s in found:
+        if s["kind"] == "pairing" and PAIRING["name"] and s["name"] == PAIRING["name"]:
+            if _talk(["pair", s["address"], PAIRING["password"]], r"successfully paired").get("ok"):
+                PAIRING.update(name="", password="")
+                found = _services()
+            break
+    for s in found:
+        if s["kind"] == "connect":
+            _run(["connect", s["address"]])
+
+
 def status():
     if not find_adb():
         return {"adb": False, "devices": []}
     try:
-        return {"adb": True, "devices": parse_devices(_run(["devices", "-l"]))}
+        devices = parse_devices(_run(["devices", "-l"]))
+        if not any(d["state"] == "device" for d in devices):
+            _auto()
+            devices = parse_devices(_run(["devices", "-l"]))
+        return {"adb": True, "devices": devices}
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
         return {"adb": True, "devices": [], "error": str(e)[:200]}
 
@@ -90,9 +132,19 @@ def _talk(args, good):
 
 
 def pair(address, code):
+    """Pair with the 6-digit code. Without an address, the phone showing the code is found on the Wi-Fi."""
     address, code = str(address or "").strip(), str(code or "").strip()
-    if not ADDRESS.fullmatch(address) or not re.fullmatch(r"\d{6}", code):
-        return {"error": "Enter the address like 192.168.0.5:37123 and the 6-digit code."}
+    if not re.fullmatch(r"\d{6}", code):
+        return {"error": "Enter the 6-digit code shown on your phone."}
+    if not address:
+        try:
+            address = next((s["address"] for s in _services() if s["kind"] == "pairing"), "")
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+            return {"error": str(e)[:200]}
+        if not address:
+            return {"error": "Couldn't see your phone. Keep the code showing, or type the address too."}
+    if not ADDRESS.fullmatch(address):
+        return {"error": "Enter the address like 192.168.0.5:37123."}
     return _talk(["pair", address, code], r"successfully paired")
 
 
