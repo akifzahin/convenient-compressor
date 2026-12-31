@@ -46,6 +46,7 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(pf, "stream", stream)
     monkeypatch.setattr(pf, "current_phone", lambda wanted="": ("serial", "phone1"))
     monkeypatch.setattr(pf, "pull", lambda serial, remote, local: bool(shutil.copy2(real(remote), local)))
+    monkeypatch.setattr(pf, "pull_many", lambda serial, remotes, folder: all(shutil.copy2(real(r), folder) for r in remotes))
     monkeypatch.setattr(pf, "phone_hashes",
                         lambda serial, files: {f["path"]: hashlib.sha256(real(f["path"]).read_bytes()).hexdigest() for f in files})
     pf.LISTING.update(phone="phone1", folders={"/sdcard/DCIM/Camera": [entry(p) for p in sorted((card / "DCIM" / "Camera").iterdir())]})
@@ -99,6 +100,7 @@ def test_a_bad_copy_stays_on_the_phone(fake, monkeypatch):
         return True
 
     monkeypatch.setattr(pf, "pull", pull)
+    monkeypatch.setattr(pf, "pull_many", lambda *a: False)  # the group command gets nothing either
     copy(dest)
     assert pf.MOVE["verified"] == 1 and pf.MOVE["failed_count"] == 1
     pf.start_delete(1)
@@ -135,6 +137,7 @@ def test_incomplete_copy_leaves_nothing_behind(fake, monkeypatch):
         return False
 
     monkeypatch.setattr(pf, "pull", pull)
+    monkeypatch.setattr(pf, "pull_many", lambda *a: False)  # the group command gets nothing either
     copy(dest)
     assert pf.MOVE["verified"] == 0 and list((dest / "DCIM" / "Camera").iterdir()) == []
     assert "error" in pf.start_delete(0)
@@ -212,6 +215,7 @@ def test_resume_after_a_power_cut(fake, monkeypatch):
         return real_pull(serial, remote, local)
 
     monkeypatch.setattr(pf, "pull", pull)
+    monkeypatch.setattr(pf, "pull_many", lambda *a: False)  # the group command gets nothing either
     pf.MOVE.update(state="copying", phone="phone1", dest=str(dest), files=[dict(f) for f in pf.LISTING["folders"]["/sdcard/DCIM/Camera"]],
                    files_done=0, bytes_done=0, verified=0, verified_bytes=0, failed=[], failed_count=0)
     with pytest.raises(SystemExit):
@@ -252,6 +256,79 @@ def test_files_already_copied_need_no_extra_space(fake, monkeypatch):
     pf.dismiss()
     (dest / "DCIM" / "Camera" / "b.jpg").unlink()
     assert "more is needed" in pf.start_copy(["/sdcard/DCIM/Camera"], str(dest))["error"]
+
+
+def add(camera, name, data):
+    p = camera / name
+    p.write_bytes(data)
+    st = p.stat()
+    pf.LISTING["folders"]["/sdcard/DCIM/Camera"].append(
+        {"path": "/sdcard/DCIM/Camera/" + name, "size": st.st_size, "mtime": int(st.st_mtime)})
+
+
+def test_thousands_of_files_go_in_groups(fake, monkeypatch):
+    camera, dest = fake
+    for i in range(2000):
+        add(camera, "IMG_%04d.jpg" % i, b"photo %d" % i)
+    pulls, asked = [], []
+    many, hashes = pf.pull_many, pf.phone_hashes
+    monkeypatch.setattr(pf, "pull_many", lambda s, r, d: pulls.append(len(r)) or many(s, r, d))
+    monkeypatch.setattr(pf, "phone_hashes", lambda s, files: asked.append(len(files)) or hashes(s, files))
+    copy(dest)
+    assert pf.MOVE["verified"] == 2002 and pf.MOVE["files_done"] == 2002
+    assert len(pulls) <= 51 and sum(asked) == 2002  # few commands, each file checked once
+    assert not [p for p in (dest / "DCIM" / "Camera").iterdir() if p.name.startswith(".ccpart")]
+    pf.dismiss()
+    asked.clear()
+    pulls.clear()
+    copy(dest)  # everything is there already
+    assert pulls == [] and sum(asked) == 2002 and len(asked) <= 101 and pf.MOVE["verified"] == 2002
+    assert pf.start_delete(2002) == {"ok": True}
+    wait("deleted")
+    assert pf.MOVE["delete_done"] == 2002 and list(camera.iterdir()) == []
+
+
+def test_a_group_that_breaks_off_is_finished_one_by_one(fake, monkeypatch):
+    camera, dest = fake
+
+    def pull_many(serial, remotes, folder):
+        with open(os.path.join(folder, remotes[0].rsplit("/", 1)[1]), "wb") as f:
+            f.write(b"half")
+        return False
+
+    monkeypatch.setattr(pf, "pull_many", pull_many)
+    copy(dest)
+    assert pf.MOVE["verified"] == 2 and pf.MOVE["failed_count"] == 0
+    assert (dest / "DCIM" / "Camera" / "a.jpg").read_bytes() == b"first photo"
+
+
+def test_very_long_names_are_shortened(fake):
+    camera, dest = fake
+    one, two = "x" * 230 + "one.jpg", "x" * 230 + "two.jpg"
+    add(camera, one, b"1")
+    add(camera, two, b"2")
+    copy(dest)
+    assert pf.MOVE["verified"] == 4 and pf.MOVE["failed_count"] == 0
+    names = [p.name for p in (dest / "DCIM" / "Camera").iterdir()]
+    assert len(names) == 4 and all(len(str(dest / "DCIM" / "Camera" / n)) <= pf.LONGEST for n in names)
+    deep = pf.local_path("C:/out", "/sdcard/" + "/".join(["a very long folder name " * 4] * 4) + "/" + "y" * 200 + ".jpg")
+    assert pf.units(deep) <= pf.LONGEST and deep.endswith(".jpg")
+
+
+def test_delete_can_be_stopped_and_carried_on(fake, monkeypatch):
+    camera, dest = fake
+    for i in range(150):
+        add(camera, "n%03d.jpg" % i, b"%d" % i)
+    copy(dest)
+    shell = pf.shell
+    monkeypatch.setattr(pf, "shell", lambda *a, **k: pf.CANCEL.set() or shell(*a, **k))  # Stop, during the first batch
+    pf.start_delete(152)
+    wait("done")
+    assert pf.status()["deletable"] == 52 and pf.MOVE["deleted"] == 100
+    monkeypatch.setattr(pf, "shell", shell)
+    pf.start_delete(52)
+    wait("deleted")
+    assert pf.MOVE["deleted"] == 152 and list(camera.iterdir()) == []
 
 
 def test_names_windows_cannot_use():

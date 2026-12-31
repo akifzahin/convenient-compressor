@@ -5,6 +5,7 @@ neither side has changed since. The page sends folder names from the listing, ne
 import hashlib
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
@@ -47,11 +48,12 @@ def save(now=False):
         return
     SAVED[0] = time.time()
     try:
-        with open(SAVE + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({k: v for k, v in MOVE.items() if k != "current"}, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(SAVE + ".tmp", SAVE)  # the old notes stay whole until the new ones are
+        with DATA:
+            with open(SAVE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in MOVE.items() if k != "current"}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(SAVE + ".tmp", SAVE)  # the old notes stay whole until the new ones are
     except OSError as e:
         LOG.warning("phone: could not save the move: %s", e)
 
@@ -73,6 +75,10 @@ def load():
     MOVE.update(data)
 
 
+DATA = threading.RLock()  # held while the files' notes are changed or written to disk
+TIMER = [0.0]  # when the delete started
+LONGEST = 250  # characters in a path on the PC; Windows stops near 260 and ".part" still has to fit
+MANY = 40  # files fetched by one adb command
 RECENT = []  # (time, bytes really copied), for the speed over the last few seconds
 CHECK_T0 = [0.0]
 
@@ -83,11 +89,14 @@ def note(text, level="INFO"):
 
 
 def speed():
-    """Bytes a second: the last ten seconds while copying, the average so far while checking."""
+    """Bytes a second over the last ten seconds, or the average while checking files already on the PC."""
     now = time.time()
-    if MOVE["state"] == "checking":
+    if MOVE.get("adopting"):
         return int(MOVE.get("checked_bytes", 0) / max(1.0, now - CHECK_T0[0]))
-    RECENT.append((now, MOVE.get("moved", 0) + MOVE.get("current", 0)))
+    done = MOVE.get("checked_bytes", 0) if MOVE["state"] == "checking" else MOVE.get("moved", 0) + MOVE.get("current", 0)
+    if RECENT and done < RECENT[-1][1]:
+        RECENT.clear()  # a new stage counts from zero
+    RECENT.append((now, done))
     while len(RECENT) > 2 and now - RECENT[0][0] > 10:
         RECENT.pop(0)
     (t0, b0), (t1, b1) = RECENT[0], RECENT[-1]
@@ -280,8 +289,35 @@ def safe_part(name):
     return "_" + name if RESERVED.fullmatch(name) else name
 
 
+def units(text):
+    """Length the way Windows counts it."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def shorten(name, room, key):
+    """Cut a name to fit, keeping its extension, with a short code so two long names cannot end up the same."""
+    if units(name) <= room and len(name.encode("utf-8")) <= 240:
+        return name
+    stem, ext = os.path.splitext(name)
+    if len(ext) > 10:
+        stem, ext = name, ""
+    tag = "~" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:6]
+    while stem and (units(stem + tag + ext) > room or len((stem + tag + ext).encode("utf-8")) > 240):
+        stem = stem[:-1]
+    return stem.rstrip(" .") + tag + ext
+
+
 def local_path(dest, remote):
-    return os.path.join(dest, *[safe_part(p) for p in remote[len(ROOT) + 1:].split("/")])
+    """Where a phone file goes on this PC. Names are only shortened when Windows could not take them."""
+    raw = remote[len(ROOT) + 1:].split("/")
+    parts = [safe_part(p) for p in raw]
+    folders = [shorten(p, 200, "/".join(raw[:i + 1])) for i, p in enumerate(parts[:-1])]
+    for room in (60, 30, 16):  # long folders are cut the same way for every file inside them
+        if units(os.path.join(dest, *folders)) + 41 <= LONGEST:
+            break
+        folders = [shorten(p, room, "/".join(raw[:i + 1])) for i, p in enumerate(folders)]
+    folder = os.path.join(dest, *folders)
+    return os.path.join(folder, shorten(parts[-1], max(20, min(200, LONGEST - units(folder) - 1)), remote))
 
 
 def pc_hash(path):
@@ -303,13 +339,13 @@ def phone_hashes(serial, files):
     return {m.group(2): m.group(1) for m in found if m and m.group(2) in wanted}
 
 
-def pull(serial, remote, local):
-    """Copy one file from the phone. Stops on Cancel, or when nothing has arrived for a while."""
-    p = subprocess.Popen([phone.find_adb(), "-s", serial, "pull", "-a", remote, local], stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, creationflags=phone.NOWIN, env=phone.env())
+def run_pull(args, arrived):
+    """Run "adb pull". Stops on Cancel, or when nothing has arrived for a while."""
+    p = subprocess.Popen([phone.find_adb()] + args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=phone.NOWIN, env=phone.env())
     last, since = -1, time.time()
     while p.poll() is None:
-        size = os.path.getsize(local) if os.path.exists(local) else 0
+        size = arrived()
         MOVE["current"] = size
         if size != last:
             last, since = size, time.time()
@@ -318,10 +354,23 @@ def pull(serial, remote, local):
             p.wait()
             break
         try:
-            p.wait(0.2)  # returns the moment the file is done, so small files cost no extra waiting
+            p.wait(0.2)  # returns the moment the copy is done, so small files cost no extra waiting
         except subprocess.TimeoutExpired:
             pass
     return p.returncode == 0
+
+
+def pull(serial, remote, local):
+    return run_pull(["-s", serial, "pull", "-a", remote, local], lambda: os.path.getsize(local) if os.path.exists(local) else 0)
+
+
+def pull_many(serial, remotes, folder):
+    """Several files with one command, which skips the start-up wait for each."""
+    def arrived():
+        with os.scandir(folder) as found:
+            return sum(e.stat().st_size for e in found)
+
+    return run_pull(["-s", serial, "pull", "-a"] + remotes + [folder], arrived)
 
 
 def free_name(serial, item, target):
@@ -340,27 +389,84 @@ def free_name(serial, item, target):
     return path, False
 
 
+def keep(item, part, target):
+    """A finished download takes its real name."""
+    with open(part, "rb+") as written:
+        os.fsync(written.fileno())  # really on the disk, so a power cut cannot damage a file marked as checked
+    os.rename(part, target)
+    MOVE["moved"] = MOVE.get("moved", 0) + item["size"]
+    with DATA:
+        item["local"] = target
+    note("Copied " + item["path"][len(ROOT) + 1:])
+
+
 def copy_one(serial, item, dest):
     target = local_path(dest, item["path"])
     os.makedirs(os.path.dirname(target), exist_ok=True)
     target, there = free_name(serial, item, target)
-    if not there:
-        part = target + ".part"
-        try:
-            if not pull(serial, item["path"], part) or os.path.getsize(part) != item["size"]:
-                raise PhoneError("did not copy completely")
-            with open(part, "rb+") as written:
-                os.fsync(written.fileno())  # really on the disk, so a power cut cannot damage a file marked as checked
-            os.rename(part, target)
-            MOVE["moved"] = MOVE.get("moved", 0) + item["size"]
-            MOVE["current"] = 0
-            note("Copied " + item["path"][len(ROOT) + 1:])
-        finally:
-            if os.path.exists(part):
-                os.remove(part)
-    else:
+    if there:
+        with DATA:
+            item["local"] = target
         note("Already on this PC: " + item["path"][len(ROOT) + 1:])
-    item["local"] = target
+        return
+    part = target + ".part"
+    try:
+        if not pull(serial, item["path"], part) or os.path.getsize(part) != item["size"]:
+            raise PhoneError("did not copy completely")
+        keep(item, part, target)
+    finally:
+        MOVE["current"] = 0
+        if os.path.exists(part):
+            os.remove(part)
+
+
+def plain(item, dest):
+    """Can come down in a group: a small new file whose name needs no changes on this PC."""
+    target = local_path(dest, item["path"])
+    name = item["path"].rsplit("/", 1)[1]
+    return (item["size"] <= 64 * 1024 ** 2 and os.path.basename(target) == name and units(target) + 20 <= LONGEST
+            and not os.path.exists(target))
+
+
+def groups(files, dest):
+    """Neighbouring plain files from one phone folder travel together, everything else alone."""
+    group, names, total, chars = [], set(), 0, 0
+    for f in files:
+        folder, name = f["path"].rsplit("/", 1)
+        alone = "local" in f or "checked" in f or not plain(f, dest)
+        if group and (alone or folder != group[0]["path"].rsplit("/", 1)[0] or len(group) >= MANY or name.casefold() in names
+                      or total + f["size"] > 256 * 1024 ** 2 or chars + len(f["path"]) > 12000):
+            yield group
+            group, names, total, chars = [], set(), 0, 0
+        if alone:
+            yield [f]
+            continue
+        group.append(f)
+        names.add(name.casefold())
+        total += f["size"]
+        chars += len(f["path"]) + 3
+    if group:
+        yield group
+
+
+def copy_many(serial, files, dest):
+    """Fetch a group into a temporary folder, then keep the complete ones. The caller retries the rest one by one."""
+    folder = os.path.dirname(local_path(dest, files[0]["path"]))
+    os.makedirs(folder, exist_ok=True)
+    for old in os.listdir(folder):  # left behind by a power cut
+        if old.startswith(".ccpart-"):
+            shutil.rmtree(os.path.join(folder, old), ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix=".ccpart-", dir=folder)
+    try:
+        pull_many(serial, [f["path"] for f in files], tmp)
+        for f in files:
+            part = os.path.join(tmp, f["path"].rsplit("/", 1)[1])
+            target = local_path(dest, f["path"])
+            if os.path.isfile(part) and os.path.getsize(part) == f["size"] and not os.path.exists(target):
+                keep(f, part, target)
+    finally:
+        MOVE["current"] = 0
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def batches(files, count=20, size=2 * 1024 ** 3):
@@ -375,8 +481,9 @@ def batches(files, count=20, size=2 * 1024 ** 3):
         yield group
 
 
-def check(serial, files):
-    """Compare every copy with the phone's file, reading the phone and the PC at the same time."""
+def check(serial, files, quiet=False):
+    """Compare every copy with the phone's file, reading the phone and the PC at the same time.
+    "quiet" is for files merely found on the PC: a mismatch then just means "copy it"."""
     for group in batches([f for f in files if "checked" not in f]):
         if CANCEL.is_set():
             return
@@ -387,15 +494,39 @@ def check(serial, files):
         for f, ours in zip(group, mine):
             if ours and theirs.get(f["path"]) == ours:
                 st = os.stat(f["local"])
-                f["checked"] = (st.st_size, st.st_mtime_ns)
+                with DATA:
+                    f["checked"] = (st.st_size, st.st_mtime_ns)
                 MOVE["verified"] += 1
                 MOVE["verified_bytes"] += f["size"]
             elif not CANCEL.is_set():
-                f.pop("local")  # copy it again next time
-                fail(f, "the copy does not match, so it stays on your phone")
+                with DATA:
+                    f.pop("local")  # copy it again
+                if not quiet:
+                    fail(f, "the copy does not match, so it stays on your phone")
             MOVE["checked_bytes"] += f["size"]
         note("Checked %d files, %d match so far" % (len(group), MOVE["verified"]))
         save()
+
+
+def check_queue(serial, waiting, broken):
+    """Checks files while later ones are still copying. Takes whatever has piled up, up to a batch."""
+    done = False
+    while not done:
+        group = [waiting.get()]
+        while group[-1] is not None and len(group) < 20:
+            try:
+                group.append(waiting.get_nowait())
+            except queue.Empty:
+                break
+        if group[-1] is None:
+            group.pop()
+            done = True
+        if group and not broken and not CANCEL.is_set():
+            try:
+                check(serial, group)
+            except Exception as e:  # noqa
+                LOG.exception("phone check stopped")
+                broken.append(str(e)[:200])
 
 
 def fail(item, why):
@@ -418,46 +549,96 @@ def have_copy(f):
     return bool(local) and os.path.isfile(local) and os.path.getsize(local) == f["size"]
 
 
+def adopt(serial, files, dest):
+    """Files already sitting on the PC are checked in batches instead of one command each."""
+    found = []
+    for f in files:
+        if "local" not in f and "checked" not in f:
+            path = local_path(dest, f["path"])
+            if os.path.isfile(path) and os.path.getsize(path) == f["size"]:
+                with DATA:
+                    f["local"] = path
+                found.append(f)
+    if not found:
+        return
+    MOVE.update(state="checking", adopting=True, check_total=sum(f["size"] for f in found), checked_bytes=0)
+    CHECK_T0[0] = time.time()
+    note("Checking %d files already on this PC" % len(found))
+    check(serial, found, quiet=True)
+    MOVE.update(state="copying", adopting=False, check_total=0, checked_bytes=0)
+
+
 def run_copy(files, dest):
-    copied = []
+    waiting, broken, checker = queue.Queue(), [], None
+
+    def done(f):
+        MOVE["files_done"] += 1
+        MOVE["bytes_done"] += f["size"]
+
+    def to_check(f):
+        MOVE["check_total"] += f["size"]
+        waiting.put(f)
+
     try:
         serial, _ = current_phone(MOVE["phone"])
-        for f in files:
-            if CANCEL.is_set():
+        for f in files:  # checked in an earlier run and untouched since
+            if "checked" in f and not have_copy(f):
+                continue
+            if "checked" in f:
+                MOVE["verified"] += 1
+                MOVE["verified_bytes"] += f["size"]
+        adopt(serial, files, dest)
+        checker = threading.Thread(target=check_queue, args=(serial, waiting, broken), daemon=True)
+        CHECK_T0[0] = time.time()
+        checker.start()
+        for group in groups(files, dest):
+            if CANCEL.is_set() or broken:
                 break
-            MOVE["name"] = f["path"][len(ROOT) + 1:]
-            try:
-                if not have_copy(f):
-                    copy_one(serial, f, dest)
-                copied.append(f)
-                if "checked" in f:
-                    MOVE["verified"] += 1
-                    MOVE["verified_bytes"] += f["size"]
-            except (OSError, RuntimeError) as e:
-                if CANCEL.is_set():
+            MOVE["name"] = group[0]["path"][len(ROOT) + 1:]
+            if len(group) > 1:
+                try:
+                    copy_many(serial, group, dest)
+                except OSError as e:
+                    LOG.warning("phone: group copy: %s", e)
+            for f in group:
+                if CANCEL.is_set() or broken:
                     break
-                fail(f, str(e)[:160])
-                current_phone(MOVE["phone"])  # a lost connection ends the whole run instead of failing every file
-            MOVE["current"] = 0
-            MOVE["files_done"] += 1
-            MOVE["bytes_done"] += f["size"]
+                try:
+                    if "checked" in f:  # already counted
+                        done(f)
+                        continue
+                    if not have_copy(f):
+                        copy_one(serial, f, dest)
+                    if "checked" in f:  # found under a numbered name, and compared there and then
+                        MOVE["verified"] += 1
+                        MOVE["verified_bytes"] += f["size"]
+                    else:
+                        to_check(f)
+                except (OSError, RuntimeError) as e:
+                    if CANCEL.is_set():
+                        break
+                    fail(f, str(e)[:160])
+                    current_phone(MOVE["phone"])  # a lost connection ends the whole run instead of failing every file
+                done(f)
             save()
-        if copied and not CANCEL.is_set():
-            MOVE["state"] = "checking"
-            CHECK_T0[0] = time.time()
-            note("Checking every copy against the phone")
-            MOVE["check_total"] = sum(f["size"] for f in copied if "checked" not in f)
-            save(True)
-            check(serial, copied)
     except Exception as e:  # noqa
         LOG.exception("phone copy stopped")
-        MOVE["error"] = str(e)[:200]
+        broken.append(str(e)[:200])
+    if checker:
+        if not CANCEL.is_set():
+            MOVE["state"] = "checking"
+        save(True)
+        waiting.put(None)
+        checker.join()
+    if broken:
+        MOVE["error"] = broken[0]
         note(MOVE["error"], "ERROR")
+    MOVE["adopting"] = False
     MOVE["cancelled"] = CANCEL.is_set()
     note("Cancelled" if CANCEL.is_set() else "Finished: %d copied and checked, %d failed" % (MOVE["verified"], MOVE["failed_count"]))
+    phone.say("checked %d of %d, failed %d" % (MOVE["verified"], MOVE["files_total"], MOVE["failed_count"]))
     MOVE["state"] = "done"
     save(True)
-    phone.say("copied %d, checked %d, failed %d" % (len(copied), MOVE["verified"], MOVE["failed_count"]))
 
 
 def begin(files, dest, own):
@@ -467,7 +648,8 @@ def begin(files, dest, own):
     MOVE.clear()
     MOVE.update(state="copying", phone=own, dest=dest, files=files, files_done=0, files_total=len(files), bytes_done=0,
                 bytes_total=sum(f["size"] for f in files), current=0, checked_bytes=0, check_total=0, verified=0, verified_bytes=0,
-                failed=[], failed_count=0, error="", cancelled=False, interrupted=False, deleted=0, deleted_bytes=0, kept=0, moved=0, name="", log=[])
+                failed=[], failed_count=0, error="", cancelled=False, interrupted=False, deleted=0, deleted_bytes=0, kept=0, moved=0, name="", log=[],
+                adopting=False, delete_total=0, delete_done=0)
     save(True)
     threading.Thread(target=run_copy, args=(files, dest), daemon=True).start()
 
@@ -475,11 +657,11 @@ def begin(files, dest, own):
 def resume():
     """Carry on with the saved move: nothing that is already checked is read again."""
     with LOCK:
-        if MOVE["state"] != "done":
+        if MOVE["state"] not in ("done", "deleted"):
             return {"error": "There is nothing to resume."}
         if not os.path.isdir(MOVE["dest"]):
             return {"error": "The folder on this PC is missing: " + MOVE["dest"]}
-        begin(MOVE["files"], MOVE["dest"], MOVE["phone"])
+        begin([f for f in MOVE["files"] if "gone" not in f], MOVE["dest"], MOVE["phone"])
     return {"ok": True}
 
 
@@ -518,7 +700,7 @@ def copied(limit=500):
     """The files now on this PC, registered so the app's own viewer can open them."""
     files = [f for f in MOVE.get("files", []) if "local" in f and os.path.isfile(f["local"])]
     rows = []
-    with core.LOCK:
+    with core.LOCK, DATA:
         for f in files[:limit]:
             it = core.ITEMS.get(f.get("id"))
             if not it or it["path"] != f["local"]:
@@ -534,8 +716,13 @@ def copied(limit=500):
 
 def status():
     out = {k: v for k, v in MOVE.items() if k not in ("files", "current")}
-    if MOVE["state"] == "done":
-        out["unfinished"] = sum("checked" not in f for f in MOVE["files"])
+    if MOVE["state"] in ("done", "deleted"):
+        left = [f for f in MOVE["files"] if "gone" not in f]
+        out["unfinished"] = sum("checked" not in f for f in left)
+        ready = [f for f in left if "checked" in f]
+        out["deletable"], out["deletable_bytes"] = len(ready), sum(f["size"] for f in ready)
+    if MOVE["state"] == "deleting":
+        out["rate"] = MOVE.get("delete_done", 0) / max(1.0, time.time() - TIMER[0])  # files a second
     if busy():
         out["speed"] = speed()
     if "bytes_done" in out:
@@ -578,23 +765,30 @@ def copy_intact(f):
 def run_delete(files):
     try:
         serial, _ = current_phone(MOVE["phone"])
-        for group in batches(files, count=50, size=float("inf")):
+        for group in batches(files, count=100, size=float("inf")):
+            if CANCEL.is_set():
+                break
             safe = [f for f in group if copy_intact(f)]
             gone = {int(m) for m in re.findall(r"^D (\d+)$", shell(serial, delete_script(safe)), re.M)}
             MOVE["deleted"] += len(gone)
             MOVE["deleted_bytes"] += sum(safe[i]["size"] for i in gone)
             MOVE["kept"] += len(group) - len(gone)
-            for i in gone:
-                safe[i]["gone"] = True
-            save(True)
+            MOVE["delete_done"] += len(group)
+            with DATA:
+                for i in gone:
+                    safe[i]["gone"] = True
+            note("Deleted %d of %d" % (MOVE["delete_done"], MOVE["delete_total"]))
+            save()  # not every time: writing tens of thousands of entries is what made this slow
     except Exception as e:  # noqa
         LOG.exception("phone delete stopped")
         MOVE["error"] = str(e)[:200]
-    MOVE["state"] = "deleted"
+        note(MOVE["error"], "ERROR")
+    phone.say("deleted %d files from the phone, kept %d" % (MOVE["deleted"], MOVE["kept"]))
+    stopped = MOVE["delete_done"] < MOVE["delete_total"]
+    MOVE["state"] = "done" if stopped else "deleted"  # "done" offers the delete button again for the rest
     LISTING.update(folders={})
     SCAN["state"] = "idle"  # what is on the phone has changed, so search again next time
     save(True)
-    phone.say("deleted %d files from the phone, kept %d" % (MOVE["deleted"], MOVE["kept"]))
 
 
 def start_delete(count):
@@ -605,7 +799,11 @@ def start_delete(count):
         files = [f for f in MOVE["files"] if "checked" in f and "gone" not in f]
         if not files or count != len(files):
             return {"error": "Nothing was deleted. Check the number of files and try again."}
-        MOVE.update(state="deleting", error="", deleted=0, deleted_bytes=0, kept=0)
+        CANCEL.clear()
+        TIMER[0] = time.time()
+        MOVE.setdefault("deleted", 0)
+        MOVE.setdefault("deleted_bytes", 0)
+        MOVE.update(state="deleting", error="", kept=0, delete_total=len(files), delete_done=0, log=[])
         save(True)
     threading.Thread(target=run_delete, args=(files,), daemon=True).start()
     return {"ok": True}

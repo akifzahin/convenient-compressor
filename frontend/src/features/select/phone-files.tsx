@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Check, FileVideo, Folder, FolderOpen, Image as ImageIcon, Play, TriangleAlert } from "lucide-react"
+import { Check, FileVideo, Folder, FolderOpen, Image as ImageIcon, Play, Trash2, TriangleAlert } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
@@ -35,6 +35,12 @@ export interface Move {
   cancelled: boolean
   interrupted?: boolean
   unfinished?: number
+  deletable?: number
+  deletable_bytes?: number
+  adopting?: boolean
+  delete_total?: number
+  delete_done?: number
+  rate?: number
   speed?: number
   name?: string
   log?: { level: string; text: string }[]
@@ -291,6 +297,41 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
     await onChange()
   }
 
+  if (move.state === "deleting") {
+    const total = move.delete_total ?? 0
+    const gone = move.delete_done ?? 0
+    return (
+      <div className="space-y-3 text-center">
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4">
+          <Trash2 className="mx-auto size-7 text-destructive" />
+          <p className="mt-2 font-semibold">Deleting from your phone</p>
+          <p className="text-3xl font-extrabold tabular-nums">{gone.toLocaleString()}</p>
+          <p className="text-sm text-muted-foreground">of {total.toLocaleString()} files</p>
+        </div>
+        <Progress value={total ? (gone * 100) / total : undefined} />
+        <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+          <span>
+            <b className="block text-sm text-data tabular-nums">{fmt(move.deleted_bytes)}</b>freed
+          </span>
+          <span>
+            <b className="block text-sm text-foreground tabular-nums">{move.rate ? Math.round(move.rate) : "..."}</b>files a second
+          </span>
+          <span>
+            <b className="block text-sm text-foreground tabular-nums">{move.rate && gone ? fmtDur((total - gone) / move.rate) : "..."}</b>
+            time left
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground">Only files already copied and checked are removed.</p>
+        <Button variant="outline" size="sm" onClick={() => void call("/api/phonecancel")}>
+          Stop deleting
+        </Button>
+        <div className="text-left">
+          <RunLog given={move.log ?? []} />
+        </div>
+      </div>
+    )
+  }
+
   if (busy) {
     const copying = move.state === "copying"
     const done = copying ? move.bytes_done : move.checked_bytes
@@ -298,11 +339,10 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
     return (
       <div className="space-y-3 text-center">
         <p className="font-semibold">
-          {copying ? "Copying to your PC" : move.state === "checking" ? "Checking every copy" : "Deleting from your phone"}
+          {copying ? "Copying to your PC" : move.adopting ? "Checking files already on your PC" : "Checking the last copies"}
         </p>
-        <Progress value={move.state === "deleting" || !total ? undefined : Math.min(100, (done * 100) / total)} />
-        {move.state !== "deleting" && (
-          <>
+        <Progress value={!total ? undefined : Math.min(100, (done * 100) / total)} />
+        <>
             <div className="flex justify-between text-sm tabular-nums">
               <span className="font-bold text-data">{total ? Math.floor(Math.min(100, (done * 100) / total)) : 0}%</span>
               <span>
@@ -330,6 +370,7 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
                 {move.name}
               </p>
             )}
+            {copying && <p className="text-xs text-data tabular-nums">{move.verified.toLocaleString()} already checked</p>}
             <p className="text-xs text-muted-foreground">Keep your phone connected and your PC awake.</p>
             <div className="text-left">
               <RunLog given={move.log ?? []} />
@@ -337,19 +378,20 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
             <Button variant="outline" size="sm" onClick={() => void call("/api/phonecancel")}>
               Cancel
             </Button>
-          </>
-        )}
+        </>
       </div>
     )
   }
 
   const deleted = move.state === "deleted"
+  const removed = deleted || (move.deleted > 0 && move.state === "done")
+  const ready = move.deletable ?? 0
   return (
     <div className="space-y-3 text-center">
       <div className="rounded-xl bg-data/15 p-4">
-        <p className="text-2xl font-extrabold text-data">{fmt(deleted ? move.deleted_bytes : move.verified_bytes)}</p>
+        <p className="text-2xl font-extrabold text-data">{fmt(removed ? move.deleted_bytes : move.verified_bytes)}</p>
         <p className="text-sm">
-          {deleted
+          {removed
             ? `${count(move.deleted)} deleted from your phone`
             : `${count(move.verified)} copied and checked, out of ${move.files_total}`}
         </p>
@@ -366,7 +408,7 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
       {(move.cancelled || move.interrupted) && (
         <p className="text-sm text-muted-foreground">{move.interrupted ? "The last copy was interrupted." : "Cancelled."}</p>
       )}
-      {!deleted && !!move.unfinished && (
+      {!!move.unfinished && (
         <Button className="w-full" onClick={() => void call("/api/phoneresume")}>
           Resume ({count(move.unfinished)} left)
         </Button>
@@ -394,15 +436,15 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
           Compress them now
         </Button>
       )}
-      {!deleted && move.verified > 0 && !confirming && (
+      {!deleted && ready > 0 && !confirming && (
         <Button variant="destructive" className="w-full" onClick={() => setConfirming(true)}>
-          Delete {count(move.verified)} from phone
+          Delete {count(ready)} from phone
         </Button>
       )}
       {!deleted && confirming && (
         <div className="space-y-2 rounded-xl border border-destructive/40 p-3">
           <p className="text-sm font-semibold">
-            Delete {count(move.verified)} ({fmt(move.verified_bytes)}) from your phone?
+            Delete {count(ready)} ({fmt(move.deletable_bytes ?? 0)}) from your phone?
           </p>
           <p className="text-sm text-muted-foreground">This is permanent. There is no recycle bin.</p>
           <div className="flex justify-center gap-2">
@@ -414,7 +456,7 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
               size="sm"
               onClick={() => {
                 setConfirming(false)
-                void call("/api/phonedelete", { count: move.verified })
+                void call("/api/phonedelete", { count: ready })
               }}
             >
               Yes, delete

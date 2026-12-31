@@ -248,7 +248,7 @@ def test_move_from_android_asks_before_deleting(page, tmp_path):
     move = {"state": "idle"}
     done = {"state": "done", "dest": str(tmp_path), "files_done": 2, "files_total": 2, "bytes_done": 20, "bytes_total": 20,
             "checked_bytes": 20, "check_total": 20, "verified": 2, "verified_bytes": 20, "failed": [], "failed_count": 0,
-            "error": "", "cancelled": False, "deleted": 0, "deleted_bytes": 0, "kept": 0}
+            "error": "", "cancelled": False, "deleted": 0, "deleted_bytes": 0, "kept": 0, "deletable": 2, "deletable_bytes": 20}
 
     def answer(route):
         name = route.request.url.rsplit("/", 1)[1]
@@ -257,7 +257,7 @@ def test_move_from_android_asks_before_deleting(page, tmp_path):
         if name == "phonecopy":
             move.update(done)
         if name == "phonedelete":
-            move.update(state="deleted", deleted=2, deleted_bytes=20)
+            move.update(state="deleted", deleted=2, deleted_bytes=20, deletable=0)
         replies = {"phonestatus": {"adb": True, "devices": [{"serial": "x", "state": "device", "name": "Test phone"}]},
                    "phonefolders": {"state": "done", "folders": [{"path": "/sdcard/DCIM", "name": "DCIM", "files": 2, "bytes": 20, "videos": 0}]},
                    "phonecover": {"src": ""},
