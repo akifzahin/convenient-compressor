@@ -52,6 +52,35 @@ def stop_all():
     return 0
 
 
+def update(root=ROOT):
+    """Get the newest code from GitHub before starting. Any problem is only a warning: the app still starts.
+    Returns True when the frontend packages changed and need installing again."""
+    git = shutil.which("git")
+    if not git:
+        return False
+
+    def run(*args):
+        return subprocess.run([git] + list(args), cwd=root, capture_output=True, text=True, errors="replace", timeout=60,
+                              stdin=subprocess.DEVNULL, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+
+    try:
+        print("Checking for updates...")
+        before = run("rev-parse", "HEAD").stdout.strip()
+        pulled = run("pull", "--ff-only")  # never merges, so it cannot leave your files half changed
+        if pulled.returncode:
+            print("Could not update, starting the version you have:\n" + pulled.stderr.strip())
+            return False
+        after = run("rev-parse", "HEAD").stdout.strip()
+        if before == after:
+            print("Already up to date.")
+            return False
+        print("Updated to " + run("log", "-1", "--format=%h %s").stdout.strip())
+        return run("diff", "--quiet", before, after, "--", "frontend/package-lock.json").returncode == 1
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print("Could not update, starting the version you have:", e)
+        return False
+
+
 def main():
     if listening(8765) or listening(5173):
         print("The app already seems to be running. Close the other window first.")
@@ -60,8 +89,8 @@ def main():
     if not npm or not node:
         print("Node.js was not found. Install Node.js (LTS) from https://nodejs.org")
         return 1
-    if not os.path.isdir(os.path.join(FRONTEND, "node_modules")):
-        print("First run on this PC: installing the frontend packages...")
+    if update() or not os.path.isdir(os.path.join(FRONTEND, "node_modules")):
+        print("Installing the frontend packages...")
         if subprocess.run([npm, "ci"], cwd=FRONTEND).returncode:
             return 1
     engine = web = None
