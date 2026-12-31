@@ -44,8 +44,12 @@ jobs:
       - run: npm run build
 
   clicks:
-    name: Click-through tests (Windows)
+    name: Click-through tests (Windows, part ${{ matrix.part }} of 3)
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]  # each machine runs every third test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,10 +73,12 @@ jobs:
           python -m playwright install chromium
       - name: Click through the app
         run: python -m pytest e2e -v
+        env:
+          E2E_PART: ${{ matrix.part }}/3
       - name: Keep screenshots of failures
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: failure-screenshots
+          name: failure-screenshots-${{ matrix.part }}
           path: e2e/failures
           if-no-files-found: ignore

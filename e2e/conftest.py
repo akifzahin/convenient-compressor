@@ -38,6 +38,13 @@ def app(tmp_path):
     proc.wait()
 
 
+def pytest_collection_modifyitems(config, items):
+    """E2E_PART=2/3 runs only the second third of the tests, so CI can share them between machines."""
+    if part := os.environ.get("E2E_PART"):
+        number, total = map(int, part.split("/"))
+        items[:] = items[number - 1::total]
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield

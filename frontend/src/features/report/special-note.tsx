@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { TriangleAlert } from "lucide-react"
-import { Progress } from "@/shared/ui/progress"
 import { api, sleep, type Item } from "@/shared/lib/api"
 import { useApp } from "@/shared/lib/store"
 
@@ -39,17 +38,7 @@ export function SpecialNote({ items }: { items: Item[] }) {
     }
   }, [items])
 
-  if (!found) return null
-  if (found.running) {
-    return (
-      <div className="mt-4 space-y-2">
-        <p className="text-sm text-muted-foreground">
-          Checking for special phone photos and HDR videos: {found.done.toLocaleString()} of {found.total.toLocaleString()}
-        </p>
-        <Progress value={found.total ? (found.done / found.total) * 100 : null} className="h-2" />
-      </div>
-    )
-  }
+  if (!found || found.running) return null // the check runs quietly; only what it finds is shown
   const parts = [
     found.ultra ? count(found.ultra, "Ultra HDR photo", "Ultra HDR photos") : "",
     found.motion ? count(found.motion, "Motion Photo", "Motion Photos") : "",
