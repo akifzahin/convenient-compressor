@@ -12,13 +12,17 @@ interface Line {
 const isProblem = (l: Line) => l.level === "WARNING" || l.level === "ERROR"
 
 // The lines of this run, in a box that can be copied. "live" keeps asking for new ones.
-export function RunLog({ live = false }: { live?: boolean }) {
-  const [lines, setLines] = useState<Line[]>([])
+// Without "given" lines it reads the compression run's log itself.
+export function RunLog({ live = false, given }: { live?: boolean; given?: Line[] }) {
+  const [fetched, setLines] = useState<Line[]>([])
+  const lines = given ?? fetched
   const [only, setOnly] = useState(false)
   const [copied, setCopied] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
 
+  const own = given === undefined
   useEffect(() => {
+    if (!own) return
     let alive = true
     void (async () => {
       do {
@@ -31,7 +35,7 @@ export function RunLog({ live = false }: { live?: boolean }) {
     return () => {
       alive = false
     }
-  }, [live])
+  }, [live, own])
 
   const problems = lines.filter(isProblem).length
   const text = (only ? lines.filter(isProblem) : lines).map((l) => l.text).join("\n")

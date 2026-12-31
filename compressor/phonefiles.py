@@ -73,6 +73,27 @@ def load():
     MOVE.update(data)
 
 
+RECENT = []  # (time, bytes really copied), for the speed over the last few seconds
+CHECK_T0 = [0.0]
+
+
+def note(text, level="INFO"):
+    """A line for the log box on screen."""
+    MOVE["log"] = MOVE.get("log", [])[-199:] + [{"level": level, "text": time.strftime("%H:%M:%S ") + text}]
+
+
+def speed():
+    """Bytes a second: the last ten seconds while copying, the average so far while checking."""
+    now = time.time()
+    if MOVE["state"] == "checking":
+        return int(MOVE.get("checked_bytes", 0) / max(1.0, now - CHECK_T0[0]))
+    RECENT.append((now, MOVE.get("moved", 0) + MOVE.get("current", 0)))
+    while len(RECENT) > 2 and now - RECENT[0][0] > 10:
+        RECENT.pop(0)
+    (t0, b0), (t1, b1) = RECENT[0], RECENT[-1]
+    return int(max(0, b1 - b0) / (t1 - t0)) if t1 - t0 >= 1 else 0
+
+
 def shell(serial, script, timeout=600):
     """Run a script on the phone. It goes in through stdin, so long lists and odd names are no problem."""
     try:
@@ -296,7 +317,10 @@ def pull(serial, remote, local):
             p.kill()
             p.wait()
             break
-        time.sleep(0.2)
+        try:
+            p.wait(0.2)  # returns the moment the file is done, so small files cost no extra waiting
+        except subprocess.TimeoutExpired:
+            pass
     return p.returncode == 0
 
 
@@ -328,9 +352,14 @@ def copy_one(serial, item, dest):
             with open(part, "rb+") as written:
                 os.fsync(written.fileno())  # really on the disk, so a power cut cannot damage a file marked as checked
             os.rename(part, target)
+            MOVE["moved"] = MOVE.get("moved", 0) + item["size"]
+            MOVE["current"] = 0
+            note("Copied " + item["path"][len(ROOT) + 1:])
         finally:
             if os.path.exists(part):
                 os.remove(part)
+    else:
+        note("Already on this PC: " + item["path"][len(ROOT) + 1:])
     item["local"] = target
 
 
@@ -365,12 +394,14 @@ def check(serial, files):
                 f.pop("local")  # copy it again next time
                 fail(f, "the copy does not match, so it stays on your phone")
             MOVE["checked_bytes"] += f["size"]
+        note("Checked %d files, %d match so far" % (len(group), MOVE["verified"]))
         save()
 
 
 def fail(item, why):
     name = item["path"][len(ROOT) + 1:]
     LOG.warning("phone: %s: %s", name, why)
+    note("%s: %s" % (name, why), "WARNING")
     MOVE["failed_count"] += 1
     if len(MOVE["failed"]) < 20:
         MOVE["failed"].append({"name": name, "why": why})
@@ -394,6 +425,7 @@ def run_copy(files, dest):
         for f in files:
             if CANCEL.is_set():
                 break
+            MOVE["name"] = f["path"][len(ROOT) + 1:]
             try:
                 if not have_copy(f):
                     copy_one(serial, f, dest)
@@ -412,13 +444,17 @@ def run_copy(files, dest):
             save()
         if copied and not CANCEL.is_set():
             MOVE["state"] = "checking"
+            CHECK_T0[0] = time.time()
+            note("Checking every copy against the phone")
             MOVE["check_total"] = sum(f["size"] for f in copied if "checked" not in f)
             save(True)
             check(serial, copied)
     except Exception as e:  # noqa
         LOG.exception("phone copy stopped")
         MOVE["error"] = str(e)[:200]
+        note(MOVE["error"], "ERROR")
     MOVE["cancelled"] = CANCEL.is_set()
+    note("Cancelled" if CANCEL.is_set() else "Finished: %d copied and checked, %d failed" % (MOVE["verified"], MOVE["failed_count"]))
     MOVE["state"] = "done"
     save(True)
     phone.say("copied %d, checked %d, failed %d" % (len(copied), MOVE["verified"], MOVE["failed_count"]))
@@ -427,10 +463,11 @@ def run_copy(files, dest):
 def begin(files, dest, own):
     """Set the counters for a copy and start it. LOCK is held by the caller."""
     CANCEL.clear()
+    RECENT.clear()
     MOVE.clear()
     MOVE.update(state="copying", phone=own, dest=dest, files=files, files_done=0, files_total=len(files), bytes_done=0,
                 bytes_total=sum(f["size"] for f in files), current=0, checked_bytes=0, check_total=0, verified=0, verified_bytes=0,
-                failed=[], failed_count=0, error="", cancelled=False, interrupted=False, deleted=0, deleted_bytes=0, kept=0)
+                failed=[], failed_count=0, error="", cancelled=False, interrupted=False, deleted=0, deleted_bytes=0, kept=0, moved=0, name="", log=[])
     save(True)
     threading.Thread(target=run_copy, args=(files, dest), daemon=True).start()
 
@@ -489,6 +526,8 @@ def status():
     out = {k: v for k, v in MOVE.items() if k not in ("files", "current")}
     if MOVE["state"] == "done":
         out["unfinished"] = sum("checked" not in f for f in MOVE["files"])
+    if busy():
+        out["speed"] = speed()
     if "bytes_done" in out:
         out["bytes_done"] += MOVE.get("current", 0)
     return out

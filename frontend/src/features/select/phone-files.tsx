@@ -5,7 +5,8 @@ import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
 import { ScanStats, type ScanNumbers } from "@/shared/components/scan-panel"
 import { api, sleep } from "@/shared/lib/api"
-import { fmt } from "@/shared/lib/format"
+import { clock, fmt } from "@/shared/lib/format"
+import { RunLog } from "@/shared/components/run-log"
 import { view } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
 
@@ -34,6 +35,9 @@ export interface Move {
   cancelled: boolean
   interrupted?: boolean
   unfinished?: number
+  speed?: number
+  name?: string
+  log?: { level: string; text: string }[]
   deleted: number
   deleted_bytes: number
   kept: number
@@ -299,11 +303,37 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
         <Progress value={move.state === "deleting" || !total ? undefined : Math.min(100, (done * 100) / total)} />
         {move.state !== "deleting" && (
           <>
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {fmt(done)} of {fmt(total)}
-              {copying && `, file ${Math.min(move.files_done + 1, move.files_total)} of ${move.files_total}`}
-            </p>
-            <p className="text-xs text-muted-foreground">Keep your phone on the same Wi-Fi.</p>
+            <div className="flex justify-between text-sm tabular-nums">
+              <span className="font-bold text-data">{total ? Math.floor(Math.min(100, (done * 100) / total)) : 0}%</span>
+              <span>
+                {fmt(done)} of {fmt(total)}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+              <span>
+                <b className="block text-sm text-foreground tabular-nums">{move.speed ? `${fmt(move.speed)}/s` : "..."}</b>
+                speed
+              </span>
+              <span>
+                <b className="block text-sm text-foreground tabular-nums">{move.speed ? clock((total - done) / move.speed) : "..."}</b>
+                time left
+              </span>
+              <span>
+                <b className="block text-sm text-foreground tabular-nums">
+                  {copying ? `${Math.min(move.files_done + 1, move.files_total)}/${move.files_total}` : `${move.verified}/${move.files_total}`}
+                </b>
+                {copying ? "file" : "checked"}
+              </span>
+            </div>
+            {copying && move.name && (
+              <p className="truncate text-xs text-muted-foreground" title={move.name}>
+                {move.name}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">Keep your phone connected and your PC awake.</p>
+            <div className="text-left">
+              <RunLog given={move.log ?? []} />
+            </div>
             <Button variant="outline" size="sm" onClick={() => void call("/api/phonecancel")}>
               Cancel
             </Button>

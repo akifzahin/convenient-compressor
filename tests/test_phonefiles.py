@@ -192,6 +192,16 @@ def test_a_folder_cover_comes_from_its_newest_photo(fake, monkeypatch):
     assert pf.cover_file([big]) is None  # a huge video is not fetched just for a picture
 
 
+def test_the_log_and_speed_are_reported(fake):
+    copy(fake[1])
+    lines = [line["text"] for line in pf.status()["log"]]
+    assert any("Copied DCIM/Camera/a.jpg" in t for t in lines) and "Finished: 2 copied" in lines[-1]
+    pf.MOVE["state"], pf.MOVE["moved"] = "copying", 0
+    pf.RECENT[:] = [(time.time() - 5, 0)]
+    pf.MOVE["current"] = 5_000_000
+    assert 800_000 < pf.status()["speed"] < 1_200_000
+
+
 def test_resume_after_a_power_cut(fake, monkeypatch):
     camera, dest = fake
     real_pull, real_hashes = pf.pull, pf.phone_hashes
