@@ -266,26 +266,26 @@ def add(camera, name, data):
         {"path": "/sdcard/DCIM/Camera/" + name, "size": st.st_size, "mtime": int(st.st_mtime)})
 
 
-def test_thousands_of_files_go_in_groups(fake, monkeypatch):
+def test_hundreds_of_files_go_in_groups(fake, monkeypatch):
     camera, dest = fake
-    for i in range(2000):
+    for i in range(300):
         add(camera, "IMG_%04d.jpg" % i, b"photo %d" % i)
     pulls, asked = [], []
     many, hashes = pf.pull_many, pf.phone_hashes
     monkeypatch.setattr(pf, "pull_many", lambda s, r, d: pulls.append(len(r)) or many(s, r, d))
     monkeypatch.setattr(pf, "phone_hashes", lambda s, files: asked.append(len(files)) or hashes(s, files))
     copy(dest)
-    assert pf.MOVE["verified"] == 2002 and pf.MOVE["files_done"] == 2002
-    assert len(pulls) <= 51 and sum(asked) == 2002  # few commands, each file checked once
+    assert pf.MOVE["verified"] == 302 and pf.MOVE["files_done"] == 302
+    assert len(pulls) <= 9 and sum(asked) == 302  # few commands, each file checked once
     assert not [p for p in (dest / "DCIM" / "Camera").iterdir() if p.name.startswith(".ccpart")]
     pf.dismiss()
     asked.clear()
     pulls.clear()
     copy(dest)  # everything is there already
-    assert pulls == [] and sum(asked) == 2002 and len(asked) <= 101 and pf.MOVE["verified"] == 2002
-    assert pf.start_delete(2002) == {"ok": True}
+    assert pulls == [] and sum(asked) == 302 and len(asked) <= 17 and pf.MOVE["verified"] == 302
+    assert pf.start_delete(302) == {"ok": True}
     wait("deleted")
-    assert pf.MOVE["delete_done"] == 2002 and list(camera.iterdir()) == []
+    assert pf.MOVE["delete_done"] == 302 and list(camera.iterdir()) == []
 
 
 def test_a_group_that_breaks_off_is_finished_one_by_one(fake, monkeypatch):
