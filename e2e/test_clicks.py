@@ -194,11 +194,14 @@ def test_copies_are_found_and_nothing_is_picked(page, media):
     expect(page.get_by_text("Here's what we found")).to_be_visible(timeout=90000)
     button(page, "Find copies").click()
     expect(page.get_by_role("img", name="beach.png")).to_be_visible(timeout=60000)
-    expect(page.get_by_text("Looks alike")).to_be_visible()
+    expect(page.get_by_text("Similar", exact=True)).to_be_visible()
     expect(page.get_by_role("checkbox", name="Remove beach_copy.jpg")).not_to_be_checked()
-    button(page, "Select all but the best").click()
+    button(page, "Tick the extras for me").click()
     expect(page.get_by_role("checkbox", name="Remove beach_copy.jpg")).to_be_checked()
     expect(page.get_by_role("checkbox", name="Remove beach.png")).not_to_be_checked()
+    page.get_by_role("checkbox", name="Similar photos (look alike)").click()  # exact copies only: these two are not
+    button(page, "Look again").click()
+    expect(page.get_by_text("No copies found. Nice and tidy.")).to_be_visible(timeout=60000)
 
 
 def test_progress_screen_has_files_and_log(page, media):

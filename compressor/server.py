@@ -557,7 +557,7 @@ class H(BaseHTTPRequestHandler):
                         rows = [{"p": it["path"], "s": it["size"], "id": it["id"], "kind": it["kind"]} for it in ITEMS.values()]
                     if not rows:
                         return self._json({"error": "Scan your folders first."})
-                    copies.start(rows)
+                    copies.start(rows, bool(body.get("exact", True)), bool(body.get("similar", True)))
                 if body.get("cancel"):
                     copies.COPIES["cancel"].set()
                 return self._json(copies.status())

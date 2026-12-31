@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Copy, Play, Sparkles } from "lucide-react"
 import { Button } from "@/shared/ui/button"
+import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
 import { api, sleep, type Kind } from "@/shared/lib/api"
 import { baseName, clock, dirName, fmt } from "@/shared/lib/format"
@@ -15,6 +16,7 @@ interface CopyFile {
   w?: number
   h?: number
   gone?: boolean
+  same?: string // files sharing this are identical
 }
 interface CopySet {
   id: number
@@ -33,6 +35,13 @@ interface Status {
   ngroups: number
 }
 type Filter = "all" | "image" | "video"
+type Show = "all" | "exact" | "alike"
+// One card on screen: a set, or just the identical files inside a set of similar photos.
+interface Part {
+  set: CopySet
+  type: CopySet["type"]
+  idx: number[]
+}
 type Ask = "" | "bin" | "forever"
 
 const PAGE = 10
@@ -56,16 +65,47 @@ function Thumb({ file }: { file: CopyFile }) {
   )
 }
 
-// Which files to tick: everything in each set except one. With a folder chosen, the one in that folder stays.
-// Otherwise the first stays: the most detail for look-alikes, the oldest for exact copies.
-function extras(sets: CopySet[], folder: string): Set<string> {
+function parts(sets: CopySet[], show: Show): Part[] {
+  return sets.flatMap((set): Part[] => {
+    const idx = set.files.map((f, i) => (f.gone ? -1 : i)).filter((i) => i >= 0)
+    if (show === "all" || set.type === show) return [{ set, type: set.type, idx }]
+    if (show === "alike") return []
+    const twins = new Map<string, number[]>()
+    for (const i of idx) {
+      const same = set.files[i].same
+      if (same) twins.set(same, [...(twins.get(same) ?? []), i])
+    }
+    return [...twins.values()].filter((t) => t.length > 1).map((t) => ({ set, type: "exact", idx: t }))
+  })
+}
+
+// Which files to tick: everything on each card except one. With a folder chosen, the one in that folder stays.
+// Otherwise the first stays: the sharpest for similar photos, the oldest for exact copies.
+function extras(cards: Part[], folder: string): Set<string> {
   const picks = new Set<string>()
-  for (const g of sets) {
-    const idx = g.files.map((f, i) => (f.gone ? -1 : i)).filter((i) => i >= 0)
-    const stay = idx.find((i) => folder && dirName(g.files[i].p) === folder) ?? idx[0]
-    for (const i of idx) if (i !== stay) picks.add(key(g.id, i))
+  for (const { set, idx } of cards) {
+    const stay = idx.find((i) => folder && dirName(set.files[i].p) === folder) ?? idx[0]
+    for (const i of idx) if (i !== stay) picks.add(key(set.id, i))
   }
   return picks
+}
+
+function Chips<T extends string>({ value, options, onPick }: { value: T; options: [T, string][]; onPick: (v: T) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onPick(v)}
+          className={cn("rounded-full border px-3 py-1 text-sm", value === v ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 // Exact copies and photos that look alike, in one gallery. Nothing is removed until you confirm.
@@ -76,6 +116,9 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
   const [ask, setAsk] = useState<Ask>("")
   const [limit, setLimit] = useState(PAGE)
   const [filter, setFilter] = useState<Filter>("all")
+  const [show, setShow] = useState<Show>("all")
+  const [wantExact, setWantExact] = useState(true)
+  const [wantAlike, setWantAlike] = useState(true)
   const [keepIn, setKeepIn] = useState("")
   const [note, setNote] = useState("")
 
@@ -86,8 +129,9 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
     setNote("")
     setKeepIn("")
     setFilter("all")
+    setShow("all")
     setLimit(PAGE)
-    let r = await api<Status>("/api/copies", { start: true })
+    let r = await api<Status>("/api/copies", { start: true, exact: wantExact, similar: wantAlike })
     while (r.state === "running") {
       setSt(r)
       await sleep(500)
@@ -99,7 +143,9 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
   }
 
   const sets = useMemo(() => (st?.state === "done" ? st.groups.filter((g) => live(g).length > 1) : []), [st])
-  const visible = sets.filter((g) => filter === "all" || g.files[0].kind === filter)
+  const cards = parts(sets, show).filter((c) => filter === "all" || c.set.files[0].kind === filter)
+  const bothTypes = parts(sets, "exact").length > 0 && sets.some((g) => g.type === "alike")
+  const bothKinds = new Set(sets.map((g) => g.files[0].kind)).size > 1
   const folders = useMemo(() => {
     const n = new Map<string, number>()
     for (const g of sets) for (const d of new Set(live(g).map((f) => dirName(f.p)))) n.set(d, (n.get(d) ?? 0) + 1)
@@ -107,15 +153,14 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
   }, [sets])
 
   let freed = 0
-  let spare = 0
   for (const g of sets) {
     g.files.forEach((f, i) => {
       if (picked.has(key(g.id, i))) freed += f.size
     })
-    spare += live(g)
-      .slice(1)
-      .reduce((s, f) => s + f.size, 0)
   }
+  const spare = cards.reduce((sum, c) => sum + c.idx.slice(1).reduce((s, i) => s + c.set.files[i].size, 0), 0)
+  const onScreen = new Set(cards.flatMap((c) => c.idx.map((i) => key(c.set.id, i))))
+  const hiddenPicks = [...picked].filter((k) => !onScreen.has(k)).length
 
   const toggle = (g: CopySet, i: number) => {
     const k = key(g.id, i)
@@ -135,8 +180,12 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
 
   const selectExtras = (folder: string) => {
     setAsk("")
-    setPicked(extras(visible, folder))
-    setNote(folder ? `Copies in ${baseName(folder)} stay where a set has one.` : "The first one in each set stays.")
+    setPicked(extras(cards, folder))
+    setNote(
+      folder
+        ? `Ticked the extras. Where possible, the file in ${baseName(folder)} is kept.`
+        : "Ticked the extras. Kept: the sharpest of similar photos, the oldest of exact copies.",
+    )
   }
 
   const remove = async () => {
@@ -178,10 +227,20 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="display text-xl font-bold">Find copies</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">Exact duplicates and photos that look alike. You choose what goes.</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">Nothing is removed until you confirm.</p>
+          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            <label className="flex items-center gap-2">
+              <Checkbox checked={wantExact} disabled={busy} onCheckedChange={(v) => setWantExact(v === true)} />
+              Exact copies (the very same file)
+            </label>
+            <label className="flex items-center gap-2">
+              <Checkbox checked={wantAlike} disabled={busy} onCheckedChange={(v) => setWantAlike(v === true)} />
+              Similar photos (look alike)
+            </label>
+          </div>
         </div>
         {!busy && (
-          <Button variant="secondary" onClick={() => void start()}>
+          <Button variant="secondary" disabled={!wantExact && !wantAlike} onClick={() => void start()}>
             {st?.state === "done" ? "Look again" : "Find copies"}
           </Button>
         )}
@@ -210,52 +269,61 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
           <p>
             <span className="display text-3xl font-extrabold text-data tabular-nums">{fmt(spare)}</span>{" "}
             <span className="text-muted-foreground">
-              in extra copies, {sets.length.toLocaleString()} set{sets.length === 1 ? "" : "s"}
+              in extra copies, {cards.length.toLocaleString()} set{cards.length === 1 ? "" : "s"}
             </span>
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                ["all", "All"],
+          {bothTypes && (
+            <Chips<Show>
+              value={show}
+              options={[
+                ["all", "Everything"],
+                ["exact", "Exact copies"],
+                ["alike", "Similar photos"],
+              ]}
+              onPick={(v) => {
+                setShow(v)
+                setLimit(PAGE)
+              }}
+            />
+          )}
+          {bothKinds && (
+            <Chips<Filter>
+              value={filter}
+              options={[
+                ["all", "Photos and videos"],
                 ["image", "Photos"],
                 ["video", "Videos"],
-              ] as const
-            ).map(([f, label]) => (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={filter === f}
-                onClick={() => {
-                  setFilter(f)
-                  setLimit(PAGE)
-                }}
-                className={cn("rounded-full border px-3 py-1 text-sm", filter === f ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}
-              >
-                {label}
-              </button>
-            ))}
-            <span className="flex-1" />
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              Keep
-              <select
-                value={keepIn}
-                onChange={(e) => {
-                  setKeepIn(e.target.value)
-                  selectExtras(e.target.value)
-                }}
-                className="h-9 max-w-48 rounded-lg border bg-background px-2 text-sm text-foreground"
-              >
-                <option value="">the best or oldest</option>
-                {folders.map(([d, n]) => (
-                  <option key={d} value={d}>
-                    copies in {baseName(d)} ({n.toLocaleString()} sets)
-                  </option>
-                ))}
-              </select>
-            </label>
+              ]}
+              onPick={(v) => {
+                setFilter(v)
+                setLimit(PAGE)
+              }}
+            />
+          )}
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => selectExtras(keepIn)}>
-              <Sparkles className="size-4" /> Select all but the best
+              <Sparkles className="size-4" /> Tick the extras for me
             </Button>
+            {folders.length > 1 && (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                and keep the files in
+                <select
+                  value={keepIn}
+                  onChange={(e) => {
+                    setKeepIn(e.target.value)
+                    selectExtras(e.target.value)
+                  }}
+                  className="h-9 max-w-48 rounded-lg border bg-background px-2 text-sm text-foreground"
+                >
+                  <option value="">any folder</option>
+                  {folders.map(([d]) => (
+                    <option key={d} value={d}>
+                      {baseName(d)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {picked.size > 0 && (
               <Button variant="ghost" size="sm" onClick={() => setPicked(new Set())}>
                 Clear
@@ -267,17 +335,17 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
           </p>
 
           <ul className="space-y-4">
-            {visible.slice(0, limit).map((g) => (
-              <li key={g.id} className="rounded-xl border p-3">
+            {cards.slice(0, limit).map(({ set: g, type, idx }) => (
+              <li key={key(g.id, idx[0])} className="rounded-xl border p-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-                  <span className={cn("rounded-full px-2.5 py-0.5 font-medium", g.type === "exact" ? "bg-data/15 text-data" : "bg-primary/10 text-primary")}>
-                    {g.type === "exact" ? "Exact copy" : "Looks alike"}
+                  <span className={cn("rounded-full px-2.5 py-0.5 font-medium", type === "exact" ? "bg-data/15 text-data" : "bg-primary/10 text-primary")}>
+                    {type === "exact" ? "Exact copy" : "Similar"}
                   </span>
-                  <span className="text-muted-foreground">{live(g).length} files</span>
+                  <span className="text-muted-foreground">{idx.length} files</span>
                 </div>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
-                  {g.files.map((f, i) => {
-                    if (f.gone) return null
+                  {idx.map((i) => {
+                    const f = g.files[i]
                     const on = picked.has(key(g.id, i))
                     return (
                       <div key={f.p} className={cn("rounded-lg p-2 ring-1", on ? "ring-destructive" : "ring-border")} title={f.p}>
@@ -297,9 +365,9 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
               </li>
             ))}
           </ul>
-          {visible.length > limit && (
+          {cards.length > limit && (
             <Button variant="outline" className="w-full" onClick={() => setLimit(limit + PAGE)}>
-              Show more sets ({(visible.length - limit).toLocaleString()} left)
+              Show more sets ({(cards.length - limit).toLocaleString()} left)
             </Button>
           )}
           {st && st.ngroups > st.groups.length && (
@@ -310,6 +378,7 @@ export function FindCopies({ onRemoved }: { onRemoved: (paths: string[]) => void
             <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 shadow-lg">
               <span className="text-sm">
                 {picked.size.toLocaleString()} picked, frees {fmt(freed)}
+                {hiddenPicks > 0 && ` (${hiddenPicks.toLocaleString()} hidden by the filter)`}
               </span>
               {ask === "" ? (
                 <div className="flex gap-2">

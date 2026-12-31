@@ -1,4 +1,4 @@
-"""Find copies: exact duplicates first, then photos that look alike, as one list of sets."""
+"""Find copies: exact duplicates and/or photos that look alike, as one list of sets."""
 import os
 import threading
 import time
@@ -23,7 +23,7 @@ def merge(exact, alike):
             twin = twins.get(f["p"])
             if twin:
                 used.add(f["p"])
-                files.extend(dict(t, w=f["w"], h=f["h"]) for t in twin)
+                files.extend(dict(t, w=f["w"], h=f["h"], same=f["p"]) for t in twin)  # "same" = identical files
             else:
                 files.append(f)
         out.append({"type": "alike", "files": files})
@@ -34,30 +34,34 @@ def merge(exact, alike):
     return out
 
 
-def run(rows):
+def run(rows, exact_on=True, alike_on=True):
     """rows = [{"p": path, "s": size, "id": item id, "kind": "image" or "video"}]"""
     c = COPIES
     cancel = c["cancel"]
     try:
         dups.DUP["cancel"] = similar.SIM["cancel"] = cancel
-        c["stage"] = 1
-        dups.dup_run(rows)
-        if dups.DUP["state"] == "error":
-            raise RuntimeError(dups.DUP["error"])
-        if cancel.is_set():
-            c["state"] = "cancelled"
-            return
-        exact = [[{"p": f["p"], "ns": f["ns"], "size": g["size"]} for f in g["files"]] for g in dups.DUP["groups"]]
-        extra = {f["p"] for g in exact for f in g[1:]}  # one of each exact set is enough to look at
-        photos = [r["p"] for r in rows if r["kind"] == "image" and r["p"] not in extra]
-        c["stage"] = 2
-        similar.run(photos)
-        if cancel.is_set():
-            c["state"] = "cancelled"
-            return
-        if similar.SIM["state"] == "error":
-            raise RuntimeError(similar.SIM["error"])
-        groups = merge(exact, [g["files"] for g in similar.SIM["groups"]])
+        exact, alike = [], []
+        if exact_on:
+            c["stage"] = 1
+            dups.dup_run(rows)
+            if dups.DUP["state"] == "error":
+                raise RuntimeError(dups.DUP["error"])
+            if cancel.is_set():
+                c["state"] = "cancelled"
+                return
+            exact = [[{"p": f["p"], "ns": f["ns"], "size": g["size"]} for f in g["files"]] for g in dups.DUP["groups"]]
+        if alike_on:
+            extra = {f["p"] for g in exact for f in g[1:]}  # one of each exact set is enough to look at
+            photos = [r["p"] for r in rows if r["kind"] == "image" and r["p"] not in extra]
+            c["stage"] = 2
+            similar.run(photos)
+            if cancel.is_set():
+                c["state"] = "cancelled"
+                return
+            if similar.SIM["state"] == "error":
+                raise RuntimeError(similar.SIM["error"])
+            alike = [g["files"] for g in similar.SIM["groups"]]
+        groups = merge(exact, alike)
         ids = {r["p"]: (r["id"], r["kind"]) for r in rows}
         for g in groups:
             for f in g["files"]:
@@ -70,11 +74,11 @@ def run(rows):
         c["t1"] = time.time()
 
 
-def start(rows):
-    COPIES.update(state="running", groups=[], error="", stage=1, t0=time.time(), t1=0.0, cancel=threading.Event())
+def start(rows, exact=True, alike=True):
+    COPIES.update(state="running", groups=[], error="", stage=1 if exact else 2, t0=time.time(), t1=0.0, cancel=threading.Event())
     dups.DUP.update(stage=1, done=0, total=0, bytes=0, sets=0)
     similar.SIM.update(done=0, total=0, groups=[])
-    threading.Thread(target=run, args=(rows,), daemon=True).start()
+    threading.Thread(target=run, args=(rows, exact, alike), daemon=True).start()
 
 
 def status():

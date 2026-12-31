@@ -135,9 +135,9 @@ def test_scan_many_folders_in_parallel(api, tmp_path):
     assert len(r["items"]) == 120
 
 
-def find_copies(api):
+def find_copies(api, **kinds):
     import time
-    r = api("/api/copies", {"start": True})
+    r = api("/api/copies", {"start": True, **kinds})
     for _ in range(200):
         if r["state"] != "running":
             break

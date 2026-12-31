@@ -31,6 +31,14 @@ def test_one_set_for_exact_and_look_alike_copies(api, tmp_path, monkeypatch):
     names = [os.path.basename(f["p"]) for f in files]
     assert sorted(names) == ["a.png", "a_same.png", "a_web.jpg"] and names[-1] == "a_web.jpg"
     assert all(f["id"] is not None for f in files)
+    twins = [f for f in files if f.get("same")]
+    assert sorted(os.path.basename(f["p"]) for f in twins) == ["a.png", "a_same.png"]
+
+    only_exact = find_copies(api, similar=False)
+    assert [g["type"] for g in only_exact["groups"]] == ["exact"] and len(only_exact["groups"][0]["files"]) == 2
+    only_alike = find_copies(api, exact=False)
+    assert [g["type"] for g in only_alike["groups"]] == ["alike"] and len(only_alike["groups"][0]["files"]) == 3
+    find_copies(api)  # back to both for the deleting below
 
     gone = []
     monkeypatch.setattr(copies, "recycle", lambda p: (gone.append(p), os.remove(p)))
