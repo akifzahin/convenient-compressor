@@ -16,6 +16,7 @@ interface PhoneStatus {
   adb: boolean
   devices: Phone[]
   error?: string
+  note?: string
 }
 
 interface Reply {
@@ -196,6 +197,7 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
             </ol>
             {qr && <Qr rows={qr} />}
             <p className="text-center text-sm text-muted-foreground">Scan this. It connects by itself, with nothing to type.</p>
+            {status?.note && <p className="text-center text-sm font-medium">{status.note}</p>}
             {status?.devices.some((d) => d.state === "unauthorized") && <p className="text-center text-sm">Tap Allow on your phone.</p>}
             <details className="text-sm">
               <summary className="cursor-pointer text-muted-foreground">QR not working? Use the 6-digit code</summary>

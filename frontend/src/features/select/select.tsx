@@ -82,7 +82,7 @@ export function Select() {
           className={cn("ml-3 h-12 rounded-xl bg-data px-6 text-base text-white hover:bg-data/85 dark:text-black", empty && "mt-5")}
           onClick={() => setPhone(true)}
         >
-          <AndroidIcon className="size-5" />
+          <AndroidIcon className="size-5 text-white" />
           Move from Android
         </Button>
         <div className="mt-4">

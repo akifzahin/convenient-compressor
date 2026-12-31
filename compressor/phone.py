@@ -18,6 +18,7 @@ _OS = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, "linux")
 TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-%s.zip" % _OS
 INSTALL = {"state": "idle", "pct": 0, "error": ""}
 PAIRING = {"name": "", "password": ""}  # what the QR code on screen says
+NOTE = {"text": ""}  # why the phone has not connected yet, in plain words
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]*:\d{1,5}")
 
 
@@ -72,8 +73,10 @@ def parse_devices(text):
 
 
 def new_qr():
-    """A fresh pairing code to show as a QR. The phone then announces itself on the Wi-Fi under this name."""
-    PAIRING.update(name="cc-" + secrets.token_hex(4), password=secrets.token_hex(5))
+    """The pairing code to show as a QR, kept until it has been used: asking twice must not change it.
+    The phone then announces itself on the Wi-Fi under this name."""
+    if not PAIRING["name"]:
+        PAIRING.update(name="cc-" + secrets.token_hex(4), password=secrets.token_hex(5))
     return {"qr": qr.matrix("WIFI:T:ADB;S:%s;P:%s;;" % (PAIRING["name"], PAIRING["password"]))}
 
 
@@ -95,11 +98,18 @@ def _services():
 def _auto():
     """Finish a QR pairing if the phone has scanned it, then connect to any phone that is already paired."""
     found = _services()
+    NOTE["text"] = "" if found else (
+        "This PC can't see your phone on the Wi-Fi yet. If Wireless debugging is on, allow adb through Windows Firewall."
+    )
     for s in found:
         if s["kind"] == "pairing" and PAIRING["name"] and s["name"] == PAIRING["name"]:
-            if _talk(["pair", s["address"], PAIRING["password"]], r"successfully paired").get("ok"):
+            reply = _talk(["pair", s["address"], PAIRING["password"]], r"successfully paired")
+            LOG.info("QR pairing with %s: %s", s["address"], reply)
+            if reply.get("ok"):
                 PAIRING.update(name="", password="")
                 found = _services()
+            else:
+                NOTE["text"] = "Your phone was found, but pairing failed: " + reply["error"]
             break
     for s in found:
         if s["kind"] == "connect":
@@ -114,7 +124,7 @@ def status():
         if not any(d["state"] == "device" for d in devices):
             _auto()
             devices = parse_devices(_run(["devices", "-l"]))
-        return {"adb": True, "devices": devices}
+        return {"adb": True, "devices": devices, "note": NOTE["text"]}
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
         return {"adb": True, "devices": [], "error": str(e)[:200]}
 

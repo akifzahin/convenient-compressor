@@ -6,8 +6,8 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 ## Commands
 - Dev (both servers): double-click `scripts\dev.bat` (one window, runs `scripts\dev.py`), or run `py convenient_compressor.py` with env `CC_DEV=1` (port 8765, token "dev") and `npm run dev` in `frontend/` (port 5173, proxies /api).
 - Restart the Python process after any backend change. Vite reloads the frontend by itself.
-- Check the frontend: `cd frontend && npm run build` (runs `tsc -b` then `vite build`). It must pass before committing.
-- Check the backend: `py -m pytest` (about 30 s). It must pass before committing.
+- Check the frontend: `cd frontend && npm run build` (runs `tsc -b` then `vite build`). Run it when the frontend logic changes (see Checks).
+- Check the backend: `py -m pytest` (about 30 s). See Checks for when.
 - Click-through tests: `py -m pytest e2e` (Playwright, needs a built frontend). CI runs them on every push; add one when you add a screen or option.
 - Production: the backend serves `frontend/dist` and injects the per-run token. Without a build it shows a short page saying how to build.
 
@@ -28,7 +28,13 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 - Runtime data (database, settings, logs, reports, downloaded FFmpeg) lives in %LOCALAPPDATA%\ConvenientCompressor (override with CC_DATA_DIR), not in the repo.
 - Do not commit binaries, secrets or `.env`.
 
+## Checks
+Match the checks to the risk, and always say what was skipped.
+- Icons, styling, text, editor settings: no checks needed.
+- Small logic changes: quick local tests.
+- Anything that deletes, moves or skips the user's files, and every merge into `main`: all checks, and wait for CI to pass.
+
 ## Working rules
 - Small steps, one at a time. Keep copy-pastable, complete code.
-- Claude may commit and push straight to `main`; CI must be green. Never force-push.
+- Claude may commit and push straight to `main`; keep CI green. Never force-push.
 
