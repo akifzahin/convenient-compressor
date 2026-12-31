@@ -10,7 +10,6 @@ from .state import DB_LOCK, db, db_commit, db_get, fkey
 
 SAV = {"state": "idle", "done": 0, "total": 0, "items": {}, "key": None}
 BITS_PER_PIXEL = 0.07  # what a good H.265 copy needs, per pixel per frame
-WORTH_FROM = 1.25  # a video less than this many times that size is left alone
 
 
 def target_rate(info, height, fps):
@@ -24,14 +23,13 @@ def target_rate(info, height, fps):
 
 
 def video_saving(info, size, height=1080, fps=0):
-    """(bytes likely saved, "worth" or "efficient"). A file whose header can't be read counts as worth trying."""
+    """(bytes likely saved, "worth"). Only a rough guess for the report: the size for a video's length
+    can't tell whether it will shrink, so no video is left out because of it. The short-piece test decides."""
     seconds = info.get("d") or 0
     if seconds <= 0:
         return int(size * 0.4), "worth"
     rate, want = size * 8 / seconds, target_rate(info, height, fps)
-    if rate < want * WORTH_FROM:
-        return 0, "efficient"
-    return int(size * (1 - want / rate)), "worth"
+    return int(size * max(0.0, 1 - want / rate)), "worth"
 
 
 def image_saving(path, size):

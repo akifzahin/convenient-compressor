@@ -29,7 +29,7 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, replace, vspeed, imgfmt, vcodec, skipEff, skipTest, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, replace, vspeed, imgfmt, vcodec, skipTest, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [estPct, setEstPct] = useState<number | null>(null)
@@ -39,7 +39,7 @@ export function Options() {
 
   const vpreset = presetFor(vres, vq)
   const video = useMemo(() => ({ h: vres, fps: vfps, crf: vq, audio: vaudio }), [vres, vfps, vq, vaudio])
-  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, skipEff, skipTest, stopAfter }
+  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, skipTest, stopAfter }
 
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
@@ -134,7 +134,7 @@ export function Options() {
       video,
       ids,
       settings: {} as Record<string, unknown>,
-      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, replace, skip_efficient: skipEff, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, replace, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
     }
     // Everything needed to carry straight on after the app was closed.

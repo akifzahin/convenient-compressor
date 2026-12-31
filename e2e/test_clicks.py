@@ -176,7 +176,7 @@ def test_stop_after_and_skip_are_offered(page, media):
     expect(page.get_by_text("Biggest savings go first.", exact=False)).to_be_visible()
     open_row(page, "Videos")
     expect(page.get_by_text(re.compile("Videos would come to about"))).to_be_visible(timeout=90000)
-    expect(page.get_by_role("checkbox", name="Skip videos that are already small for their length")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Try short pieces first and skip videos that would barely shrink")).to_be_checked()
     compress(page)
 
 
@@ -269,8 +269,6 @@ def test_a_video_left_alone_by_the_test_can_be_compressed_anyway(page, tmp_path)
                     "-vf", "noise=alls=40:allf=t", "-t", "125", "-c:v", "libx264", "-preset", "veryfast", "-crf", "40",
                     "-pix_fmt", "yuv420p", str(folder / "long.mp4")], check=True)
     to_options(page, folder)
-    open_row(page, "Videos")
-    page.get_by_label("Skip videos that are already small for their length").uncheck()
     compress(page)
     expect(page.get_by_text("Left alone after a short test")).to_be_visible()
     button(page, "Compress anyway").click()

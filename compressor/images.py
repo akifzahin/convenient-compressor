@@ -15,7 +15,6 @@ from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUST
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
-from .insights import video_info, video_saving
 from .state import db_outputs, already_done, db_put
 
 
@@ -794,9 +793,6 @@ def process_video(item):
                 JOB["already"] += 1
             return
         info = probe_video(path)
-        if OPT["skip_efficient"] and video_saving(video_info(path), item["size"], OPT["height"], OPT["fps"])[1] == "efficient":
-            item.update(status="skipped", msg="already small for its length - left alone")
-            return
         if OPT["protect"] or OPT["skip_hevc"] or OPT["min_vmbps"]:
             why = video_skip_reason(info, item["size"])
             if why:
@@ -839,7 +835,6 @@ def process_video(item):
         bad = rc != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0
         if bad and gpu:
             LOG.warning("GPU encode failed (code %s) for %s: %s | engine=%s", rc, path, errs[-3:], "ffmpeg" if ff else "handbrake")
-            JOB["gpu_broken"] = True  # don't keep trying on every file
             try:
                 os.remove(tmp)
             except OSError:
@@ -848,6 +843,8 @@ def process_video(item):
             rc, errs, note = attempt(False)
             bad = rc != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0
             note = "graphics card failed, so the processor was used"
+            if not bad:  # the file was fine, so the card is the problem: don't keep trying it
+                JOB["gpu_broken"] = True
         if bad:
             tail = " | ".join(l for l in errs[-3:] if l)
             raise RuntimeError("%s failed (code %s) %s" % ("FFmpeg" if ff else "HandBrake", rc, tail))

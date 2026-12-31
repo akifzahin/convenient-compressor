@@ -99,7 +99,7 @@ def list_dir(p):
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 SETTINGS_KEYS = {"outdir": str, "outMode": str, "preset": str, "vspeed": str, "imgfmt": str, "vcodec": str, "protect": bool,
                  "vres": int, "vfps": int, "vq": int, "vaudio": str, "maxside": int,
-                 "skipEff": bool, "stopAfter": int}
+                 "stopAfter": int}
 
 
 def settings_load():
@@ -486,7 +486,7 @@ class H(BaseHTTPRequestHandler):
                                vcodec=o.get("vcodec") if o.get("vcodec") in CODECS else "hevc",
                                maxside=o.get("maxside") if o.get("maxside") in MAX_SIDES else 0,
                                recycle=o.get("recycle") is True and o.get("replace") is not True,
-                               replace=o.get("replace") is True, skip_efficient=o.get("skip_efficient") is True,
+                               replace=o.get("replace") is True,
                                skip_test=o.get("skip_test") is True,
                                stop_after=max(0.0, min(1000.0, float(o.get("stop_after") or 0))))
                     ENC_METHOD[0] = OPT["effort"]

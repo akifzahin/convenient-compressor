@@ -91,7 +91,7 @@ export function Results() {
   const compressAnyway = async (id: number) => {
     if (!lastStart || !allItems[id]) return
     const kept = Object.fromEntries(Object.entries(all).filter(([k]) => Number(k) !== id))
-    const opts = { ...(lastStart.opts as object), skip_test: false, skip_efficient: false, recycle: false, replace: false, stop_after: 0, after: "none" }
+    const opts = { ...(lastStart.opts as object), skip_test: false, recycle: false, replace: false, stop_after: 0, after: "none" }
     const r = await api<StartResp>("/api/start", { ...lastStart, ids: [id], opts, force: true })
     if (r.error) {
       setMsg(r.error)
