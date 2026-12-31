@@ -17,6 +17,7 @@ interface PhoneStatus {
   error?: string
   note?: string
   failed?: boolean
+  can_update?: boolean
 }
 
 interface Reply {
@@ -180,9 +181,25 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
                   <TriangleAlert className="size-4" /> Couldn't connect to your phone
                 </p>
                 <p>{status.error || status.note || "Check that your phone and PC are on the same Wi-Fi, then try again."}</p>
-                <Button variant="outline" size="sm" onClick={retry}>
-                  Try again
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {status.can_update && (
+                    <Button size="sm" disabled={pct !== null} onClick={() => install().then(retry)}>
+                      {pct === null ? "Download the latest tool" : `Downloading ${pct}%`}
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={retry}>
+                    Try again
+                  </Button>
+                </div>
+                {status.can_update && (
+                  <p className="text-xs text-muted-foreground">
+                    Downloading means you accept the{" "}
+                    <a className="underline" href="https://developer.android.com/studio/terms" target="_blank" rel="noreferrer">
+                      Android SDK terms
+                    </a>
+                    .
+                  </p>
+                )}
               </div>
             ) : (
               <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">

@@ -28,6 +28,20 @@ def test_scanning_the_qr_pairs_and_connects_by_itself(monkeypatch):
     assert ["pair", "192.168.0.5:1", password] in calls and ["connect", "192.168.0.5:2"] in calls
 
 
+def test_adb_is_restarted_once_when_it_cannot_search(monkeypatch):
+    calls = []
+
+    def run(args, timeout=30):
+        calls.append(args)
+        return "ERROR: mdns daemon unavailable" if args[0] == "mdns" else ""
+
+    monkeypatch.setattr(phone, "_run", run)
+    monkeypatch.setitem(phone.NOTE, "failed", False)
+    monkeypatch.setitem(phone.SEARCH, "broken", False)
+    phone._check_search()
+    assert calls.count(["kill-server"]) == 1 and phone.SEARCH["broken"] and phone.NOTE["failed"]
+
+
 def test_qr_is_a_square_grid():
     grid = phone.new_qr()["qr"]
     assert len(grid) == 29 and all(len(row) == 29 for row in grid)

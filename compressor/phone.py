@@ -19,6 +19,7 @@ TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-%s.z
 INSTALL = {"state": "idle", "pct": 0, "error": ""}
 PAIRING = {"name": "", "password": ""}  # what the QR code on screen says
 NOTE = {"text": "", "failed": False}  # why the phone has not connected yet, in plain words
+SEARCH = {"broken": False}  # this copy of adb cannot look for phones on the Wi-Fi
 _LAST = {}  # what was last printed, so checking every two seconds does not flood the terminal
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]*:\d{1,5}")
 
@@ -56,9 +57,10 @@ def _run(args, timeout=30):
     adb = find_adb()
     if not adb:
         raise RuntimeError("The phone tool is not installed yet.")
+    env = dict(os.environ, ADB_MDNS_OPENSCREEN="1")  # adb's own Wi-Fi search, so no extra Windows service is needed
     # Start the background server without pipes: on Windows it would keep them open and the next call would hang.
-    subprocess.run([adb, "start-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, creationflags=NOWIN)
-    r = subprocess.run([adb] + args, capture_output=True, timeout=timeout, creationflags=NOWIN)
+    subprocess.run([adb, "start-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, creationflags=NOWIN, env=env)
+    r = subprocess.run([adb] + args, capture_output=True, timeout=timeout, creationflags=NOWIN, env=env)
     return (r.stdout + r.stderr).decode("utf-8", "replace").strip()
 
 
@@ -85,6 +87,21 @@ def parse_devices(text):
     return out
 
 
+def _check_search():
+    """Can adb look for phones? A server that was already running may need one restart to be able to."""
+    text = _run(["mdns", "check"])
+    say("mdns check: " + text)
+    if "unavailable" in text:
+        say("restarting adb to switch its Wi-Fi search on")
+        _run(["kill-server"])
+        text = _run(["mdns", "check"])
+        say("mdns check: " + text)
+    SEARCH["broken"] = "unavailable" in text
+    if SEARCH["broken"]:
+        NOTE.update(text="This copy of adb can't search your Wi-Fi. Download the latest one, or close Android Studio and try again.",
+                    failed=True)
+
+
 def new_qr():
     """The pairing code to show as a QR, kept until it has been used: asking twice must not change it.
     The phone then announces itself on the Wi-Fi under this name."""
@@ -94,7 +111,7 @@ def new_qr():
         say("showing a new QR code, waiting for the phone to announce itself as " + PAIRING["name"])
         try:
             say("using %s | %s" % (find_adb(), _run(["version"]).replace("\n", " / ")))
-            say("mdns check: " + _run(["mdns", "check"]))
+            _check_search()
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
             say("could not ask adb about itself: %s" % e)
     return {"qr": qr.matrix("WIFI:T:ADB;S:%s;P:%s;;" % (PAIRING["name"], PAIRING["password"]))}
@@ -166,7 +183,8 @@ def status():
         say_changes("devices", "devices: %s" % (devices or "none"))
         if any(d["state"] == "device" for d in devices):
             NOTE.update(text="", failed=False)
-        return {"adb": True, "devices": devices, "note": NOTE["text"], "failed": NOTE["failed"]}
+        return {"adb": True, "devices": devices, "note": NOTE["text"], "failed": NOTE["failed"],
+                "can_update": SEARCH["broken"] and not find_adb().startswith(TOOLS_DIR)}
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
         say_changes("error", "error: %s" % e)
         return {"adb": True, "devices": [], "error": str(e)[:200]}
