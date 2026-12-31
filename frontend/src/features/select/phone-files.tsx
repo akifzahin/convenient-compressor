@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { Folder, TriangleAlert } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
+import { ScanStats, type ScanNumbers } from "@/shared/components/scan-panel"
 import { api, sleep } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
 
@@ -38,23 +39,43 @@ const count = (n: number) => `${n} file${n === 1 ? "" : "s"}`
 // Which folders to move: everything on the phone that holds photos or videos, biggest first.
 export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) => void; error: string }) {
   const [folders, setFolders] = useState<PhoneFolder[] | null>(null)
+  const [scan, setScan] = useState<ScanNumbers | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [problem, setProblem] = useState("")
+  const [round, setRound] = useState({ n: 0, fresh: false })
 
-  const load = useCallback(async () => {
+  // The PC side does the searching and keeps the result, so closing this box loses nothing.
+  useEffect(() => {
+    let alive = true
     setFolders(null)
     setProblem("")
-    const r = await api<{ folders?: PhoneFolder[]; error?: string }>("/api/phonefolders")
-    setProblem(r.error ?? "")
-    setFolders(r.folders ?? [])
-  }, [])
+    void (async () => {
+      let fresh = round.fresh
+      while (alive) {
+        const r = await api<ScanNumbers & { state?: string; folders?: PhoneFolder[]; error?: string }>("/api/phonefolders", { fresh })
+        if (!alive) return
+        fresh = false
+        if (r.state !== "scanning") {
+          setScan(null)
+          setProblem(r.error ?? "")
+          setFolders(r.folders ?? [])
+          return
+        }
+        setScan(r)
+        await sleep(500)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [round])
 
-  useEffect(() => {
-    void load()
-  }, [load])
+  const rescan = () => setRound((r) => ({ n: r.n + 1, fresh: true }))
 
   if (!folders)
-    return (
+    return scan ? (
+      <ScanStats scan={scan} onCancel={() => void api("/api/phonescancancel")} />
+    ) : (
       <div className="space-y-2 text-center">
         <p className="text-sm text-muted-foreground">Looking for photos and videos...</p>
         <Progress aria-label="Looking for photos and videos" />
@@ -74,8 +95,8 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
       )}
       {folders.length === 0 ? (
         <div className="text-center">
-          {!problem && <p className="mb-2 text-sm text-muted-foreground">No photos or videos found.</p>}
-          <Button variant="outline" size="sm" onClick={load}>
+          {!problem && <p className="mb-2 text-sm text-muted-foreground">Nothing to show.</p>}
+          <Button variant="outline" size="sm" onClick={rescan}>
             Look again
           </Button>
         </div>
@@ -101,6 +122,9 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
           </ul>
           <Button className="w-full" disabled={chosen.length === 0} onClick={() => onCopy(picked)}>
             {chosen.length === 0 ? "Tick folders to copy" : `Choose where to copy ${fmt(bytes)}`}
+          </Button>
+          <Button variant="ghost" size="sm" className="w-full" onClick={rescan}>
+            Search the phone again
           </Button>
         </>
       )}

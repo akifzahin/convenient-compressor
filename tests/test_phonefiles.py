@@ -36,7 +36,14 @@ def fake(tmp_path, monkeypatch):
                 out.append("D " + line.rsplit("D ", 1)[1].rstrip('"'))
         return "\n".join(out) + "\n"
 
+    def stream(serial, script):
+        data = "".join("%d %d %s//\n" % (f["size"], f["mtime"], f["path"])
+                       for f in map(entry, sorted(p for p in card.rglob("*") if p.is_file()))).encode()
+        for i in range(0, len(data), 7):  # in awkward little pieces
+            yield data[i:i + 7]
+
     monkeypatch.setattr(pf, "shell", shell)
+    monkeypatch.setattr(pf, "stream", stream)
     monkeypatch.setattr(pf, "current_phone", lambda wanted="": ("serial", "phone1"))
     monkeypatch.setattr(pf, "pull", lambda serial, remote, local: bool(shutil.copy2(real(remote), local)))
     monkeypatch.setattr(pf, "phone_hashes",
@@ -44,6 +51,8 @@ def fake(tmp_path, monkeypatch):
     pf.LISTING.update(phone="phone1", folders={"/sdcard/DCIM/Camera": [entry(p) for p in sorted((card / "DCIM" / "Camera").iterdir())]})
     pf.MOVE.clear()
     pf.MOVE["state"] = "idle"
+    pf.SCAN.clear()
+    pf.SCAN["state"] = "idle"
     return card / "DCIM" / "Camera", dest
 
 
@@ -127,6 +136,28 @@ def test_only_listed_folders_can_be_copied(fake):
     assert "error" in pf.start_copy(["/sdcard/DCIM/Camera"], "")
 
 
+def test_the_search_runs_once_and_is_remembered(fake):
+    camera, _ = fake
+    pf.LISTING.update(folders={})
+    assert pf.folders()["state"] == "scanning"
+    wait_scan()
+    first = pf.folders()
+    assert first["folders"][0]["files"] == 2 and pf.SCAN["images"] == 2
+    (camera / "c.jpg").write_bytes(b"new")
+    assert pf.folders() == first  # reopening does not search again
+    pf.folders(fresh=True)
+    wait_scan()
+    assert pf.folders()["folders"][0]["files"] == 3
+
+
+def wait_scan():
+    for _ in range(200):
+        if pf.SCAN["state"] != "scanning":
+            return
+        time.sleep(0.02)
+    raise AssertionError("search stuck")
+
+
 def test_names_windows_cannot_use():
     assert pf.safe_part('a:b?.jpg') == "a_b_.jpg" and pf.safe_part("CON.jpg") == "_CON.jpg" and pf.safe_part("..") == "_"
 
@@ -146,6 +177,8 @@ def test_the_real_phone_scripts(tmp_path, monkeypatch):
     monkeypatch.setattr(pf, "ROOT", root)
     monkeypatch.setattr(pf, "shell", lambda serial, script, timeout=600:
                         subprocess.run(["sh"], input=script.encode(), capture_output=True).stdout.decode())
+    (tmp_path / "card" / "Android" / "data").mkdir(parents=True)
+    (tmp_path / "card" / "Android" / "data" / "private.jpg").write_bytes(b"no")
     files = pf.parse_files(pf.shell("x", pf.list_script()))
     assert [f["path"] for f in files] == [root + "/My Pictures/it's $(odd) ছবি.jpg"]
     assert pf.phone_hashes("x", files) == {files[0]["path"]: hashlib.sha256(b"data").hexdigest()}

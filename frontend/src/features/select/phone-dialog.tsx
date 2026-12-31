@@ -155,13 +155,12 @@ export function PhoneDialog({ onClose, onCompress }: { onClose: () => void; onCo
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-5" onClick={onClose}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-5">
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Move from Android"
         className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border bg-card p-6 text-left shadow-xl"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3">
           <span className="grid size-10 place-items-center rounded-xl bg-data/15 text-data">

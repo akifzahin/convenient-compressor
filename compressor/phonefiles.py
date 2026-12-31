@@ -22,6 +22,8 @@ STALL_AFTER = 120  # seconds without a single new byte before a copy is given up
 LISTING = {"phone": "", "folders": {}}  # phone's own serial number, and folder -> [file]
 MOVE = {"state": "idle"}  # idle, copying, checking, done, deleting, deleted
 CANCEL = threading.Event()
+SCAN = {"state": "idle"}  # the search for photos: idle, scanning, done, cancelled, error
+SCAN_CANCEL = threading.Event()
 LOCK = threading.Lock()
 RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
 
@@ -56,10 +58,11 @@ def current_phone(wanted=""):
 
 def list_script():
     names = " -o ".join("-iname '*%s'" % e for e in sorted(MEDIA))
-    root = shlex.quote(ROOT + "/")
-    hidden = " ".join("! -path %s" % shlex.quote(ROOT + p) for p in ("/*/.*", "/.*", "/Android/data/*", "/Android/obb/*"))
-    # "//" cannot be part of a file name, so it marks the end of each entry safely.
-    return "find %s -type f \\( %s \\) %s -exec stat -c '%%s %%Y %%n//' {} + 2>/dev/null\necho\n" % (root, names, hidden)
+    # Folders that are never listed are not even entered, which saves most of the waiting.
+    skip = " -o ".join("-path %s" % shlex.quote(ROOT + sep + p) for p in ("Android/data", "Android/obb") for sep in ("/", "//"))
+    # stat runs on 200 files at a time so results arrive steadily. "//" cannot be in a file name, so it ends each entry safely.
+    return ("find %s \\( -name '.*' -o %s \\) -prune -o -type f \\( %s \\) -print0 2>/dev/null"
+            " | xargs -0 -r -n 200 stat -c '%%s %%Y %%n//' 2>/dev/null\necho\n" % (shlex.quote(ROOT + "/"), skip, names))
 
 
 def parse_files(text):
@@ -74,23 +77,100 @@ def parse_files(text):
     return out
 
 
-def folders():
-    """Every folder on the phone holding photos or videos, biggest first."""
-    if busy():
-        return {"error": "A move is already running."}
+def stream(serial, script):
+    """Like shell(), but hands over the output as it arrives."""
+    p = subprocess.Popen([phone.find_adb(), "-s", serial, "shell", "sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, creationflags=phone.NOWIN, env=phone.env())
+    last = [time.time()]
+
+    def guard():  # stop on Cancel, or when the phone has gone quiet
+        while p.poll() is None:
+            if SCAN_CANCEL.is_set() or time.time() - last[0] > 300:
+                p.kill()
+                return
+            time.sleep(0.3)
+
+    threading.Thread(target=guard, daemon=True).start()
     try:
-        serial, own = current_phone()
-        found = parse_files(shell(serial, list_script()))
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
-        return {"error": str(e)[:200]}
-    groups = {}
-    for f in found:
-        groups.setdefault(f["path"].rsplit("/", 1)[0], []).append(f)
-    LISTING.update(phone=own, folders=groups)
-    phone.say("found %d photos and videos in %d folders" % (len(found), len(groups)))
+        p.stdin.write(script.encode("utf-8"))
+        p.stdin.close()
+        while chunk := p.stdout.read1(65536):
+            last[0] = time.time()
+            yield chunk
+        if p.wait() and not SCAN_CANCEL.is_set():
+            raise PhoneError("Lost the connection to the phone.")
+    finally:
+        if p.poll() is None:
+            p.kill()
+
+
+def run_scan(serial, own):
+    groups, rest = {}, b""
+    try:
+        for chunk in stream(serial, list_script()):
+            *entries, rest = (rest + chunk).replace(b"\r\n", b"\n").split(b"//\n")
+            for f in parse_files(b"".join(e + b"//\n" for e in entries).decode("utf-8", "replace")):
+                folder = f["path"].rsplit("/", 1)[0]
+                groups.setdefault(folder, []).append(f)
+                SCAN["videos" if os.path.splitext(f["path"])[1].lower() in VIDEO_EXTS | {".3gp"} else "images"] += 1
+                SCAN["bytes"] += f["size"]
+                SCAN["folder"] = folder[len(ROOT) + 1:]
+        if SCAN_CANCEL.is_set():
+            SCAN["state"] = "cancelled"
+        else:
+            LISTING.update(phone=own, folders=groups)
+            SCAN["state"] = "done"
+            phone.say("found %d photos and videos in %d folders in %.0f s"
+                      % (SCAN["images"] + SCAN["videos"], len(groups), time.time() - SCAN["t0"]))
+    except Exception as e:  # noqa
+        LOG.exception("phone search stopped")
+        SCAN.update(state="error", error=str(e)[:200])
+
+
+def folder_rows():
     rows = [{"path": p, "name": p[len(ROOT) + 1:] or "Phone storage", "files": len(v), "bytes": sum(f["size"] for f in v)}
-            for p, v in groups.items()]
-    return {"folders": sorted(rows, key=lambda r: -r["bytes"])}
+            for p, v in LISTING["folders"].items()]
+    return sorted(rows, key=lambda r: -r["bytes"])
+
+
+def scan_progress():
+    out = {k: SCAN[k] for k in ("state", "images", "videos", "bytes", "folder")}
+    out["elapsed"] = round(time.time() - SCAN["t0"], 1)
+    return out
+
+
+def folders(fresh=False):
+    """Every folder on the phone holding photos or videos, biggest first.
+    The first call starts the search and later ones report on it. The result is kept until `fresh` is asked for."""
+    with LOCK:
+        if SCAN["state"] == "scanning":
+            return scan_progress()
+        if busy():
+            return {"error": "A move is already running."}
+        try:
+            serial, own = current_phone()
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+            return {"error": str(e)[:200]}
+        if SCAN["state"] == "error" and not fresh:
+            error, SCAN["state"] = SCAN["error"], "idle"
+            return {"error": error}
+        if not fresh:
+            if LISTING["folders"] and LISTING["phone"] == own:
+                return {"state": "done", "folders": folder_rows()}
+            if SCAN["state"] == "done" and SCAN["phone"] == own:
+                return {"state": "done", "folders": []}
+            if SCAN["state"] == "cancelled":
+                return {"state": "cancelled"}
+        SCAN_CANCEL.clear()
+        LISTING.update(folders={})
+        SCAN.update(state="scanning", phone=own, images=0, videos=0, bytes=0, folder="", error="", t0=time.time())
+        threading.Thread(target=run_scan, args=(serial, own), daemon=True).start()
+        return scan_progress()
+
+
+def cancel_scan():
+    SCAN_CANCEL.set()
+    return {"ok": True}
 
 
 def safe_part(name):
@@ -317,6 +397,7 @@ def run_delete(files):
         MOVE["error"] = str(e)[:200]
     MOVE["state"] = "deleted"
     LISTING.update(folders={})
+    SCAN["state"] = "idle"  # what is on the phone has changed, so search again next time
     phone.say("deleted %d files from the phone, kept %d" % (MOVE["deleted"], MOVE["kept"]))
 
 

@@ -635,7 +635,9 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/phoneconnect":
                 return self._json(phone.connect(body.get("address")))
             if path == "/api/phonefolders":
-                return self._json(phonefiles.folders())
+                return self._json(phonefiles.folders(body.get("fresh") is True))
+            if path == "/api/phonescancancel":
+                return self._json(phonefiles.cancel_scan())
             if path == "/api/phonecopy":
                 return self._json(phonefiles.start_copy(body.get("folders"), body.get("dest")))
             if path == "/api/phonecopystatus":
@@ -741,7 +743,7 @@ class H(BaseHTTPRequestHandler):
 def watchdog():
     while True:
         time.sleep(15)
-        if not JOB["running"] and not phonefiles.busy() and time.time() - LAST_SEEN[0] > 300:
+        if not JOB["running"] and not phonefiles.busy() and phonefiles.SCAN["state"] != "scanning" and time.time() - LAST_SEEN[0] > 300:
             os._exit(0)
 
 
