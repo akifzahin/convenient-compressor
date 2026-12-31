@@ -5,7 +5,7 @@ import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
 import { ScanStats, type ScanNumbers } from "@/shared/components/scan-panel"
 import { api, sleep } from "@/shared/lib/api"
-import { clock, fmt } from "@/shared/lib/format"
+import { fmt, fmtDur } from "@/shared/lib/format"
 import { RunLog } from "@/shared/components/run-log"
 import { view } from "@/shared/lib/store"
 import { cn } from "@/shared/lib/utils"
@@ -315,7 +315,7 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
                 speed
               </span>
               <span>
-                <b className="block text-sm text-foreground tabular-nums">{move.speed ? clock((total - done) / move.speed) : "..."}</b>
+                <b className="block text-sm text-foreground tabular-nums">{move.speed ? fmtDur((total - done) / move.speed) : "..."}</b>
                 time left
               </span>
               <span>
