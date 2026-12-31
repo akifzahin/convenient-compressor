@@ -628,6 +628,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(dict(phone.INSTALL))
             if path == "/api/phoneqr":
                 return self._json(phone.new_qr())
+            if path == "/api/phonereset":
+                return self._json(phone.reset())
             if path == "/api/phonepair":
                 return self._json(phone.pair(body.get("address"), body.get("code")))
             if path == "/api/phoneconnect":

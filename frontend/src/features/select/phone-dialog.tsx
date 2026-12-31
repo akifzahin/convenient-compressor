@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { Check, ChevronRight, Download, QrCode, X } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+import { Download, TriangleAlert, X } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Input } from "@/shared/ui/input"
 import { AndroidIcon } from "@/features/select/android-icon"
 import { api, sleep } from "@/shared/lib/api"
-import { cn } from "@/shared/lib/utils"
 
 interface Phone {
   serial: string
@@ -17,6 +16,7 @@ interface PhoneStatus {
   devices: Phone[]
   error?: string
   note?: string
+  failed?: boolean
 }
 
 interface Reply {
@@ -24,43 +24,12 @@ interface Reply {
   error?: string
 }
 
-const STEPS = ["Get the tool", "Pair your phone", "Connected"]
+const SETUP = [
+  ["Unlock developer mode", 'Settings, About phone. Tap "Build number" 7 times.'],
+  ["Turn on Wireless debugging", "Settings, Developer options. Use the same Wi-Fi as this PC."],
+]
 
-function Stepper({ at }: { at: number }) {
-  return (
-    <ol className="mt-5 flex items-center gap-2">
-      {STEPS.map((label, i) => (
-        <li key={label} aria-current={i === at ? "step" : undefined} className="flex flex-1 flex-col items-center gap-1.5 text-center">
-          <span
-            className={cn(
-              "grid size-8 place-items-center rounded-full border-2 text-sm font-bold",
-              i < at || at === 2 ? "border-data bg-data text-white dark:text-black" : i === at ? "border-data text-data" : "text-muted-foreground",
-            )}
-          >
-            {i < at || at === 2 ? <Check className="size-4" /> : i + 1}
-          </span>
-          <span className={cn("text-xs", i === at ? "font-semibold" : "text-muted-foreground")}>{label}</span>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-// A small picture of the phone's settings row to tap.
-function Tap({ n, path, children }: { n: number; path: string; children: ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-data/15 text-xs font-bold text-data">{n}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-muted-foreground">{path}</p>
-        <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm font-medium">
-          {children}
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-        </div>
-      </div>
-    </li>
-  )
-}
+const GIVE_UP_AFTER = 60_000 // show an error if the phone has not connected by then
 
 function Qr({ rows }: { rows: string[] }) {
   const size = rows.length + 8
@@ -81,9 +50,12 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const [pct, setPct] = useState<number | null>(null)
 
+  const [slow, setSlow] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
   const phone = status?.devices.find((d) => d.state === "device")
-  const step = phone ? 2 : status?.adb ? 1 : 0
-  const waiting = step === 1
+  const waiting = !!status?.adb && !phone
+  const problem = waiting && (status.failed || status.error || slow)
 
   const refresh = useCallback(async () => {
     setStatus(await api<PhoneStatus>("/api/phonestatus"))
@@ -106,6 +78,22 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (waiting) void api<{ qr: string[] }>("/api/phoneqr").then((r) => setQr(r.qr))
   }, [waiting])
+
+  useEffect(() => {
+    setSlow(false)
+    if (!waiting) return
+    const timer = window.setTimeout(() => setSlow(true), GIVE_UP_AFTER)
+    return () => window.clearTimeout(timer)
+  }, [waiting, attempt])
+
+  const retry = async () => {
+    setMsg("")
+    setQr(null)
+    setAttempt((n) => n + 1)
+    const r = await api<{ qr: string[] }>("/api/phonereset")
+    setQr(r.qr)
+    await refresh()
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -147,7 +135,7 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label="Move from Android"
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border bg-card p-6 text-left shadow-xl"
+        className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border bg-card p-6 text-left shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3">
@@ -160,11 +148,9 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
 
-        <Stepper at={step} />
+        {!status && <p className="mt-6 text-center text-sm text-muted-foreground">Looking for your phone...</p>}
 
-        {!status && <p className="mt-5 text-center text-sm text-muted-foreground">Looking for your phone...</p>}
-
-        {status && step === 0 && (
+        {status && !status.adb && (
           <div className="mt-6 space-y-3 text-center">
             <Download className="mx-auto size-10 text-data" />
             <p className="text-sm text-muted-foreground">
@@ -180,26 +166,45 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {step === 1 && (
-          <div className="mt-6 space-y-5">
-            <ol className="space-y-3">
-              <Tap n={1} path="Only once: Settings, About phone">
-                Tap "Build number" 7 times
-              </Tap>
-              <Tap n={2} path="Settings, Developer options (same Wi-Fi as this PC)">
-                Turn on "Wireless debugging" and open it
-              </Tap>
-              <Tap n={3} path="Wireless debugging">
-                <span className="flex items-center gap-2">
-                  <QrCode className="size-4" /> Pair device with QR code
-                </span>
-              </Tap>
-            </ol>
+        {waiting && (
+          <div className="mt-6 space-y-4 text-center">
+            <div>
+              <p className="font-semibold">Scan to connect</p>
+              <p className="text-sm text-muted-foreground">Wireless debugging, then "Pair device with QR code"</p>
+            </div>
             {qr && <Qr rows={qr} />}
-            <p className="text-center text-sm text-muted-foreground">Scan this. It connects by itself, with nothing to type.</p>
-            {status?.note && <p className="text-center text-sm font-medium">{status.note}</p>}
-            {status?.devices.some((d) => d.state === "unauthorized") && <p className="text-center text-sm">Tap Allow on your phone.</p>}
-            <details className="text-sm">
+            {status.devices.some((d) => d.state === "unauthorized") && <p className="text-sm">Tap Allow on your phone.</p>}
+            {problem ? (
+              <div role="alert" className="space-y-2 rounded-xl bg-[var(--warning-bg)] p-4 text-sm">
+                <p className="flex items-center justify-center gap-2 font-semibold">
+                  <TriangleAlert className="size-4" /> Couldn't connect to your phone
+                </p>
+                <p>{status.error || status.note || "Check that your phone and PC are on the same Wi-Fi, then try again."}</p>
+                <Button variant="outline" size="sm" onClick={retry}>
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                <span className="size-2 animate-pulse rounded-full bg-data" /> Waiting for your phone
+              </p>
+            )}
+
+            <details className="border-t pt-3 text-left text-sm">
+              <summary className="cursor-pointer text-muted-foreground">First time? Set up your phone</summary>
+              <ol className="mt-3 space-y-3">
+                {SETUP.map(([title, how], i) => (
+                  <li key={title} className="flex gap-3">
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-data/15 text-xs font-bold text-data">{i + 1}</span>
+                    <div>
+                      <p className="font-medium">{title}</p>
+                      <p className="text-muted-foreground">{how}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </details>
+            <details className="text-left text-sm">
               <summary className="cursor-pointer text-muted-foreground">QR not working? Use the 6-digit code</summary>
               <div className="mt-3 space-y-2">
                 <p className="text-muted-foreground">On your phone, tap "Pair device with pairing code".</p>
@@ -221,9 +226,9 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {(msg || status?.error) && (
+        {msg && (
           <p role="status" className="mt-3 text-center text-sm">
-            {msg || status?.error}
+            {msg}
           </p>
         )}
       </div>
