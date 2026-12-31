@@ -39,7 +39,7 @@ def card(page, title):
 
 def compress(page):
     button(page, "Compress now").click()
-    expect(page.get_by_text("Compression complete")).to_be_visible(timeout=240000)
+    expect(page.get_by_role("heading", name=re.compile("^Done"))).to_be_visible(timeout=240000)
 
 
 def new_files(folder, before, extensions):
@@ -60,9 +60,10 @@ def test_whole_flow_keeps_originals(page, media):
     assert {name: after.get(name) for name in before} == before, "an original was changed or removed"
     assert len(new_files(media, before, {".webp"})) == 2
     assert len(new_files(media, before, {".mp4"})) == 1
-    expect(page.get_by_text("files compressed")).to_be_visible()
-    expect(page.get_by_text("All time:")).to_be_visible()
-    expect(page.get_by_text("can be freed")).to_be_visible()
+    expect(page.get_by_text("Smaller copies", exact=True)).to_be_visible()
+    expect(page.get_by_text("All your runs")).to_be_visible()
+    expect(button(page, "Move 3 originals to Recycle Bin")).to_be_visible()
+    expect(page.get_by_text("Empty the Recycle Bin")).to_be_visible()
     expect(page.get_by_title("Open this folder")).to_be_visible()
     button(page, "Go back to select").click()
     expect(button(page, "Continue")).to_be_visible()
@@ -214,7 +215,7 @@ def test_progress_screen_has_files_and_log(page, media):
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("run "), timeout=30000)
     expect(button(page, "Copy")).to_be_enabled()
     button(page, "Resume").click()
-    expect(page.get_by_text("Compression complete")).to_be_visible(timeout=240000)
+    expect(page.get_by_role("heading", name=re.compile("^Done"))).to_be_visible(timeout=240000)
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("done "))
 
 
@@ -241,7 +242,7 @@ def test_a_video_left_alone_by_the_test_can_be_compressed_anyway(page, tmp_path)
     compress(page)
     expect(page.get_by_text("Left alone after a short test")).to_be_visible()
     button(page, "Compress anyway").click()
-    expect(page.get_by_text("Compression complete")).to_be_visible(timeout=180000)
+    expect(page.get_by_role("heading", name=re.compile("^Done"))).to_be_visible(timeout=180000)
     expect(button(page, "Compress anyway")).to_be_hidden()
 
 
