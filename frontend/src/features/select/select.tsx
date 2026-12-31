@@ -82,11 +82,11 @@ export function Select() {
   };
 
   return (
-    <div className="max-w-3xl">
-      <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">
+    <div className="mx-auto max-w-3xl">
+      <h1 className="display text-center text-4xl font-extrabold tracking-tight sm:text-5xl">
         Add your photos and videos
       </h1>
-      <p className="mt-3 mb-6 max-w-xl text-muted-foreground">
+      <p className="mx-auto mt-3 mb-6 max-w-xl text-center text-muted-foreground">
         Pick folders or single files. Nothing is changed yet.
       </p>
 
@@ -192,7 +192,7 @@ export function Select() {
         <ContinueButton disabled={empty || busy} onClick={next} />
       </div>
       <ScanPanel />
-      {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
+      {msg && <p className="mt-3 text-center text-sm text-muted-foreground">{msg}</p>}
 
       {phone && (
         <PhoneDialog
