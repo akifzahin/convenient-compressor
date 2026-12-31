@@ -278,3 +278,26 @@ def test_move_from_android_asks_before_deleting(page, tmp_path):
     button(page, "Yes, delete").click()
     expect(page.get_by_text("2 files deleted from your phone")).to_be_visible()
     assert ("phonedelete", {"count": 2}) in sent
+
+
+def test_size_groups_are_added_up_before_compressing(page, tmp_path):
+    folder = tmp_path / "big"
+    folder.mkdir()
+    for name, megabytes in (("large.mp4", 1100), ("medium.mp4", 600)):
+        with open(folder / name, "wb") as f:
+            f.truncate(megabytes * 1024 * 1024)  # only the size matters on this screen
+    button(page, "Start").click()
+    page.get_by_text("Paste a folder path instead").click()
+    box = page.get_by_placeholder("Paste a folder path and press Enter")
+    box.fill(str(folder))
+    box.press("Enter")
+    button(page, "Continue").click()
+    expect(page.get_by_text("Pick the files to compress first")).to_be_visible(timeout=90000)
+    bar = page.get_by_role("region", name="Selection")
+    expect(bar).to_have_count(0)
+    page.get_by_role("button", name="Add Largest to selection").click()
+    expect(bar).to_contain_text("1 file selected")
+    page.get_by_role("button", name="Add Medium to selection").click()
+    expect(bar).to_contain_text("2 files selected")
+    button(page, "Compress selected").click()
+    expect(button(page, "Compress now")).to_be_visible()
