@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
 import { ArrowRight, Eye, Images, Lock, ShieldCheck } from "lucide-react"
 import { Button } from "@/shared/ui/button"
-import { api, type FFInfo, type RunInfo, type SavedSettings } from "@/shared/lib/api"
+import { api, type FFInfo, type RunInfo, type SavedSettings, type StartResp } from "@/shared/lib/api"
 import { ScanPanel } from "@/shared/components/scan-panel"
 import { scanAndRoute } from "@/features/select/scan"
-import { useApp, type ImgFmt, type Preset, type VCodec, type VSpeed, type MaxSide, type VAudio, type VFps, type VRes } from "@/shared/lib/store"
+import { DEFAULT_OPTS, useApp, type ImgFmt, type Preset, type VCodec, type VSpeed, type MaxSide, type VAudio, type VFps, type VRes } from "@/shared/lib/store"
 import { ExampleRun } from "./example-run"
 
 const POINTS = [
@@ -82,13 +82,42 @@ export function Welcome() {
       ...(typeof st["imgfmt"] === "string" ? { imgfmt: st["imgfmt"] as ImgFmt } : {}),
       ...(typeof st["vcodec"] === "string" ? { vcodec: st["vcodec"] as VCodec } : {}),
       outMode: st["outMode"] === "other" ? "other" : "same",
-      outDir: typeof st["outDir"] === "string" ? st["outDir"] : "",
+      outDir: typeof st["outdir"] === "string" ? st["outdir"] : "",
       protect: st["protect"] !== false,
       copyRest: st["copyRest"] !== false,
     })
-    const err = await scanAndRoute()
+    // Runs saved before this was added have no details to carry on with: they go to the report.
+    const again = st["resume"] as { preset: string; vpreset: string; video: unknown; opts: Record<string, unknown> } | undefined
+    const err = await scanAndRoute(!!again)
+    const needsSetup = useApp.getState().step === "setup"
+    setMsg(err || (again && !needsSetup ? await carryOn(st, again) : ""))
     setBusy(false)
-    setMsg(err)
+  }
+
+  // Starts compressing with the same choices. Finished files are skipped by the engine.
+  const carryOn = async (st: Record<string, unknown>, again: { preset: string; vpreset: string; video: unknown; opts: Record<string, unknown> }) => {
+    const { allItems, folders } = useApp.getState()
+    const only = new Set(strs(st["only"]))
+    const list = Object.values(allItems).filter((i) => !only.size || only.has(i.path))
+    if (!list.length) return "Those files aren't there any more."
+    const warnings = [
+      again.opts["replace"] === true ? "Originals will be DELETED FOR GOOD as their copies are checked." : "",
+      again.opts["recycle"] === true ? "Originals will be moved to the Recycle Bin when it finishes." : "",
+      again.opts["after"] === "shutdown" ? "The PC will shut down when it finishes." : "",
+    ].filter(Boolean)
+    if (warnings.length && !window.confirm(warnings.join("\n") + "\n\nCarry on?")) return ""
+    const outdir = st["outMode"] === "other" && typeof st["outdir"] === "string" ? st["outdir"] : ""
+    const ids = list.map((i) => i.id)
+    const body = { ...again, opts: { ...DEFAULT_OPTS, ...again.opts }, ids, outdir, roots: folders, settings: st, force: false }
+    let r = await api<StartResp>("/api/start", body)
+    if (r.confirm) {
+      if (!window.confirm(r.confirm + "\n\nGo ahead anyway?")) return ""
+      r = await api<StartResp>("/api/start", { ...body, force: true })
+    }
+    if (r.error) return r.error
+    const items = Object.fromEntries(list.map((i) => [i.id, i]))
+    patch({ step: "progress", items, lastStart: body, scope: only.size ? "the files from your last run" : "", earlier: {}, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: outdir })
+    return ""
   }
 
   const dismiss = async () => {

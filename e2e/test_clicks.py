@@ -234,6 +234,21 @@ def test_replace_as_i_go_warns_then_deletes_the_originals(page, media):
     expect(page.get_by_text("Empty the Recycle Bin")).to_be_hidden()
 
 
+def test_resume_goes_straight_to_compressing(page, media):
+    to_options(page, media)
+    page.on("dialog", lambda d: d.accept())
+    button(page, "Compress now").click()
+    button(page, "Pause").click()
+    button(page, "Stop").click()
+    expect(page.get_by_role("heading", name="Stopped")).to_be_visible(timeout=120000)
+    page.evaluate("sessionStorage.clear()")  # like closing the app
+    page.reload()
+    button(page, "Resume").click()
+    expect(page.get_by_role("heading", name=re.compile("^Done"))).to_be_visible(timeout=240000)
+    assert len(list(media.glob("*.webp"))) == 2
+    assert len(list(media.glob("*_cc*.mp4"))) == 1
+
+
 def test_move_from_android_opens_and_closes(page):
     button(page, "Start").click()
     button(page, "Move from Android").click()

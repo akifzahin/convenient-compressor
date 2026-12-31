@@ -133,9 +133,19 @@ export function Options() {
       vpreset,
       video,
       ids,
-      settings: { react: true, folders, files, recursive, ...choices },
+      settings: {} as Record<string, unknown>,
       opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, replace, skip_efficient: skipEff, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
+    }
+    // Everything needed to carry straight on after the app was closed.
+    body.settings = {
+      react: true,
+      folders,
+      files,
+      recursive,
+      ...choices,
+      resume: { preset, vpreset, video, opts: body.opts },
+      only: list.length < Object.keys(allItems).length ? list.map((i) => i.path) : null, // just part of what was scanned
     }
     const r = await api<StartResp>("/api/start", body)
     setBusy(false)
