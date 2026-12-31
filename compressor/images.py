@@ -105,7 +105,7 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, 
         stem, ext = os.path.splitext(name)
         low = stem.lower()
         photo_copy = ext.lower() in (".jpg", ".jpeg")  # the only kind of photo name we add a mark to
-        if (kind == "video" or photo_copy) and (OUT_SUFFIX_RE.search(low) or old_copy(kind, path, stem, ext)):
+        if (kind == "video" or photo_copy) and (OUT_SUFFIX_RE.search(low) or old_copy(kind, path, stem, st)):
             return  # our own output
         key = os.path.normcase(os.path.abspath(path))
         if key in seen:
@@ -118,15 +118,23 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, 
 
     made = db_outputs()
 
-    def old_copy(kind, path, stem, ext):
-        """Named the old way: ours only if the history says so, or its original is right next to it."""
+    def old_copy(kind, path, stem, st):
+        """Named the old way: ours only if the history says so, or its original is right next to it.
+        A copy we made is smaller than its original and has the same "date modified"."""
         m = OLD_SUFFIX_RE.search(stem.lower())
         if not m or (m.group(1) == "small") != (kind == "image"):
             return False
         if os.path.normcase(os.path.abspath(path)) in made:
             return True
         first = os.path.join(os.path.dirname(path), stem[:m.start()])
-        return any(os.path.isfile(first + x) for e in wanted[kind] for x in (e, e.upper()) if first + x != path)
+        for x in (x for e in wanted[kind] for x in (e, e.upper())):
+            try:
+                o = os.stat(first + x)
+            except OSError:
+                continue
+            if o.st_size > st.st_size and abs(o.st_mtime - st.st_mtime) <= 2:
+                return True
+        return False
 
     def kind_of(name):
         if name.startswith("."):

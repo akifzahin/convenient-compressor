@@ -146,6 +146,11 @@ def test_downloads_named_like_copies_are_still_found(tmp_path):
     from compressor.images import scan_all
     for name in ("vid_720p.mp4", "clip.mp4", "clip_720p.mp4", "mine_cc720p.mp4", "shot_small.jpg", "p.png", "p_small.jpg"):
         (tmp_path / name).write_bytes(b"x")
+        os.utime(tmp_path / name, (1000000, 1000000))
+    for name in ("clip.mp4", "p.png"):  # originals are bigger than their copies
+        (tmp_path / name).write_bytes(b"original")
+        os.utime(tmp_path / name, (1000000, 1000000))
+    (tmp_path / "clip_1080p.mp4").write_bytes(b"x")  # a download beside a file it did not come from
     found = scan_all([str(tmp_path)], True)
-    assert [os.path.basename(p) for p, _, _ in found["video"]] == ["clip.mp4", "vid_720p.mp4"]
+    assert [os.path.basename(p) for p, _, _ in found["video"]] == ["clip.mp4", "clip_1080p.mp4", "vid_720p.mp4"]
     assert [os.path.basename(p) for p, _, _ in found["image"]] == ["p.png", "shot_small.jpg"]
