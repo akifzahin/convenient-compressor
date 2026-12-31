@@ -261,6 +261,40 @@ def scan_register(kinds, found):
     return items
 
 
+def list_path():
+    return os.path.join(DATA_DIR, "lastrun_files.json")
+
+
+def save_run_list(run, ids):
+    """Remembers which files a run was for, so Resume can start at once without scanning again."""
+    try:
+        data = {"run": run, "files": [[ITEMS[i]["path"], ITEMS[i]["kind"]] for i in ids]}
+        with open(list_path() + ".part", "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(list_path() + ".part", list_path())
+    except OSError as e:
+        LOG.warning("could not save the file list for resume: %s", e)
+
+
+def restore_run_list(run):
+    """The saved files of that run that are still there, registered as if just scanned."""
+    try:
+        with open(list_path(), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    if data.get("run") != run:
+        return []
+    found = {"image": [], "video": []}
+    for path, kind in data.get("files", []):
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue  # moved or deleted since
+        found[kind].append((path, st.st_size, int(st.st_mtime)))
+    return scan_register(("image", "video"), found)
+
+
 def sc_run(folders, files, recursive, kinds, turbo=False):
     try:
         found = scan_all(folders, recursive, kinds, files, SC, SC["cancel"], turbo)
@@ -411,6 +445,10 @@ class H(BaseHTTPRequestHandler):
                     out["items"] = SC["items"]
                     SC["items"] = []
                 return self._json(out)
+            if path == "/api/restore":
+                if busy():
+                    return self._json({"error": "wait for the current job to finish"})
+                return self._json({"items": restore_run_list(body.get("id"))})
             if path == "/api/scancancel":
                 SC["cancel"].set()
                 return self._json({"ok": True})
@@ -513,6 +551,7 @@ class H(BaseHTTPRequestHandler):
                 RUNS[meta["id"]] = meta
                 settings = body.get("settings") if isinstance(body.get("settings"), dict) else {}
                 meta["db_id"] = db_run_start(settings, len(ids))
+                save_run_list(meta["db_id"], ids)
                 JOB["log_from"] = last_line()
                 LOG.info("run %s started: %d files, image preset %s, video preset %s, output %s", meta["id"], len(ids),
                          preset, vp[0], outdir or "next to originals")

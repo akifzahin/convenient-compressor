@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { ArrowRight, Eye, Images, Lock, ShieldCheck } from "lucide-react"
 import { Button } from "@/shared/ui/button"
-import { api, type FFInfo, type RunInfo, type SavedSettings, type StartResp } from "@/shared/lib/api"
+import { api, type FFInfo, type Item, type RunInfo, type SavedSettings, type StartResp } from "@/shared/lib/api"
 import { ScanPanel } from "@/shared/components/scan-panel"
 import { scanAndRoute } from "@/features/select/scan"
 import { DEFAULT_OPTS, useApp, type ImgFmt, type Preset, type VCodec, type VSpeed, type MaxSide, type VAudio, type VFps, type VRes } from "@/shared/lib/store"
@@ -13,6 +13,14 @@ const POINTS = [
   { icon: Eye, title: "See the savings first", text: "Preview the size and the quality before anything is compressed." },
   { icon: Images, title: "Photos, screenshots, videos", text: "Screen captures, phone photos, videos and HDR pictures are all handled." },
 ]
+
+// What a run saves so it can be carried on.
+interface Again {
+  preset: string
+  vpreset: string
+  video: unknown
+  opts: Record<string, unknown>
+}
 
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])
 
@@ -71,7 +79,7 @@ export function Welcome() {
     if (!run) return
     const st = run.settings
     setBusy(true)
-    setMsg("Looking at your files again...")
+    setMsg("Picking up where you left off...")
     patch({
       folders: strs(st["folders"]),
       files: strs(st["files"]),
@@ -86,20 +94,22 @@ export function Welcome() {
       protect: st["protect"] !== false,
       copyRest: st["copyRest"] !== false,
     })
-    // Runs saved before this was added have no details to carry on with: they go to the report.
-    const again = st["resume"] as { preset: string; vpreset: string; video: unknown; opts: Record<string, unknown> } | undefined
-    const err = await scanAndRoute(!!again)
-    const needsSetup = useApp.getState().step === "setup"
-    setMsg(err || (again && !needsSetup ? await carryOn(st, again) : ""))
+    // With the saved file list it carries straight on. Without one, it scans and shows the report.
+    const again = st["resume"] as Again | undefined
+    const list = again ? (await api<{ items?: Item[] }>("/api/restore", { id: run.id })).items ?? [] : []
+    let ready = list.length > 0
+    if (ready) {
+      const ff = await api<FFInfo>("/api/ffinfo", { gpu: true })
+      patch({ ff })
+      ready = !!ff.path || !list.some((i) => i.kind === "video")
+    }
+    setMsg(ready && again ? await carryOn(st, again, list) : await scanAndRoute())
     setBusy(false)
   }
 
   // Starts compressing with the same choices. Finished files are skipped by the engine.
-  const carryOn = async (st: Record<string, unknown>, again: { preset: string; vpreset: string; video: unknown; opts: Record<string, unknown> }) => {
-    const { allItems, folders } = useApp.getState()
-    const only = new Set(strs(st["only"]))
-    const list = Object.values(allItems).filter((i) => !only.size || only.has(i.path))
-    if (!list.length) return "Those files aren't there any more."
+  const carryOn = async (st: Record<string, unknown>, again: Again, list: Item[]) => {
+    const { folders } = useApp.getState()
     const warnings = [
       again.opts["replace"] === true ? "Originals will be DELETED FOR GOOD as their copies are checked." : "",
       again.opts["recycle"] === true ? "Originals will be moved to the Recycle Bin when it finishes." : "",
@@ -116,7 +126,7 @@ export function Welcome() {
     }
     if (r.error) return r.error
     const items = Object.fromEntries(list.map((i) => [i.id, i]))
-    patch({ step: "progress", items, lastStart: body, scope: only.size ? "the files from your last run" : "", earlier: {}, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: outdir })
+    patch({ step: "progress", items, allItems: items, scope: "", lastStart: body, earlier: {}, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: outdir })
     return ""
   }
 

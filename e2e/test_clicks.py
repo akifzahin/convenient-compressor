@@ -243,10 +243,13 @@ def test_resume_goes_straight_to_compressing(page, media):
     expect(page.get_by_role("heading", name="Stopped")).to_be_visible(timeout=120000)
     page.evaluate("sessionStorage.clear()")  # like closing the app
     page.reload()
+    scans = []
+    page.on("request", lambda r: scans.append(r.url) if "scanstart" in r.url else None)
     button(page, "Resume").click()
     expect(page.get_by_role("heading", name=re.compile("^Done"))).to_be_visible(timeout=240000)
     assert len(list(media.glob("*.webp"))) == 2
     assert len(list(media.glob("*_cc*.mp4"))) == 1
+    assert not scans, "Resume scanned the folders again"
 
 
 def test_move_from_android_opens_and_closes(page):

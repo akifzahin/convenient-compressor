@@ -145,7 +145,6 @@ export function Options() {
       recursive,
       ...choices,
       resume: { preset, vpreset, video, opts: body.opts },
-      only: list.length < Object.keys(allItems).length ? list.map((i) => i.path) : null, // just part of what was scanned
     }
     const r = await api<StartResp>("/api/start", body)
     setBusy(false)

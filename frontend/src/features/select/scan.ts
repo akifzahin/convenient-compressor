@@ -46,16 +46,15 @@ async function checkGraphicsCard() {
 // Finds the photos and videos in the chosen folders and files, then moves on:
 // to Setup when there are videos but no FFmpeg yet, otherwise straight to the Report.
 // Returns an error message, or "" when it worked.
-// With stay, it does not move on to the report: the caller starts compressing itself.
-export async function scanAndRoute(stay = false): Promise<string> {
+export async function scanAndRoute(): Promise<string> {
   try {
-    return await run(stay)
+    return await run()
   } finally {
     useApp.getState().patch({ scan: null })
   }
 }
 
-async function run(stay: boolean): Promise<string> {
+async function run(): Promise<string> {
   const { folders, files, recursive, patch } = useApp.getState()
   const start = await api<{ ok?: boolean; error?: string }>("/api/scanstart", { kind: "both", folders, files, recursive, turbo: true })
   if (start.error === "unknown endpoint") return STALE
@@ -80,6 +79,6 @@ async function run(stay: boolean): Promise<string> {
   }
   const hasVideo = list.some((i) => i.kind === "video")
   if (hasVideo && !ff.path) patch({ step: "setup", afterSetup: "report" })
-  else if (!stay) patch({ step: "report" })
+  else patch({ step: "report" })
   return ""
 }
