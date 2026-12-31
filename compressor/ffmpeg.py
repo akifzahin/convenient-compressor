@@ -265,11 +265,14 @@ def _run_ff(cmd, item, cancel, dur):
 
     def watch():  # its own thread: reading the output blocks for as long as FFmpeg says nothing
         while proc.poll() is None:
+            if cancel.is_set():  # Stop must work even when FFmpeg is silent
+                proc.kill()
+                return
             if time.time() - moved[0] > STALL:
                 stalled.append(True)
                 proc.kill()
                 return
-            time.sleep(min(1.0, STALL / 4))
+            time.sleep(min(0.5, STALL / 4))
 
     threading.Thread(target=watch, daemon=True).start()
     seen = {}
@@ -292,6 +295,8 @@ def _run_ff(cmd, item, cancel, dur):
     finally:
         if proc.poll() is None:
             proc.kill()
+    if cancel.is_set():
+        raise Cancelled()
     if stalled:
         raise Stalled("no progress for %d minutes, so it was skipped" % max(1, STALL // 60))
     return rc, errs

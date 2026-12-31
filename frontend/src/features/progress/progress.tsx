@@ -14,6 +14,7 @@ export function ProgressScreen() {
   const [cur, setCur] = useState<Cur | null>(null)
   const [total, setTotal] = useState(useApp.getState().total)
   const [paused, setPaused] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const [cardFailed, setCardFailed] = useState(false)
   const [now, setNow] = useState(Date.now())
   const order = useRef<number[]>(Object.keys(useApp.getState().results).map(Number))
@@ -71,7 +72,9 @@ export function ProgressScreen() {
     setPaused(r.paused)
   }
   const stop = async () => {
-    if (window.confirm("Stop compressing? Files that are already finished are kept.")) await api("/api/cancel")
+    if (!window.confirm("Stop compressing? Files that are already finished are kept.")) return
+    setStopping(true)
+    await api("/api/cancel")
   }
 
   const tiles: [string, string, boolean][] = [
@@ -86,14 +89,14 @@ export function ProgressScreen() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="display text-6xl font-extrabold tracking-tight text-data tabular-nums">{shown}%</h1>
-          <p className="mt-1 text-muted-foreground">{paused ? "Paused" : left}</p>
+          <p className="mt-1 text-muted-foreground">{stopping ? "Stopping..." : paused ? "Paused" : left}</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={pause}>
             {paused ? "Resume" : "Pause"}
           </Button>
-          <Button variant="outline" onClick={stop}>
-            Stop
+          <Button variant="outline" onClick={stop} disabled={stopping}>
+            {stopping ? "Stopping..." : "Stop"}
           </Button>
         </div>
       </div>
