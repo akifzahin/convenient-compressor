@@ -360,8 +360,6 @@ class H(BaseHTTPRequestHandler):
                 return self._send(500, b"could not read the interface files", "text/plain")
         if u.path == "/api/media":
             return self._media(u.query)
-        if u.path == "/favicon.ico":
-            return self._send(204, b"", "image/x-icon")
         if root and not u.path.startswith("/api/"):  # the built React interface: scripts, styles, images
             import mimetypes
             full = os.path.normpath(os.path.join(root, unquote(u.path).lstrip("/\\")))

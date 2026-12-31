@@ -29,7 +29,7 @@ def main():
     return subprocess.run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noconsole",
         "--name", "ConvenientCompressor",
-        "--icon", os.path.join(FRONTEND, "public", "favicon.png"),
+        "--icon", os.path.join(FRONTEND, "public", "favicon.ico"),
         "--add-data", os.path.join(FRONTEND, "dist") + os.pathsep + "web",
         "--collect-all", "pillow_heif",  # iPhone HEIC photos
         "--specpath", "build",
