@@ -483,6 +483,16 @@ def resume():
     return {"ok": True}
 
 
+def space_needed(files, dest):
+    """Room the copy still needs: a file already there at the same size is not copied again."""
+    need = 0
+    for f in files:
+        path = local_path(dest, f["path"])
+        if not (os.path.isfile(path) and os.path.getsize(path) == f["size"]):
+            need += f["size"]
+    return need
+
+
 def start_copy(names, dest):
     dest = os.path.abspath(str(dest or "")) if dest else ""
     if not dest or not os.path.isdir(dest):
@@ -493,9 +503,9 @@ def start_copy(names, dest):
         files = [dict(f) for n in names or [] for f in LISTING["folders"].get(n, [])]
         if not files:
             return {"error": "Tick at least one folder."}
-        total = sum(f["size"] for f in files)
-        if shutil.disk_usage(dest).free < total:
-            return {"error": "Not enough free space in that folder."}
+        need, free = space_needed(files, dest), shutil.disk_usage(dest).free
+        if free < need:
+            return {"error": "Not enough free space: %.1f GB more is needed and %.1f GB is free." % (need / 1024**3, free / 1024**3)}
         begin(files, dest, LISTING["phone"])
     return {"ok": True}
 

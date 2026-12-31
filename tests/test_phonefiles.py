@@ -243,6 +243,17 @@ def test_files_already_on_the_pc_are_checked_only_once(fake, monkeypatch):
     assert len(hashed) == 2 and pf.MOVE["verified"] == 2
 
 
+def test_files_already_copied_need_no_extra_space(fake, monkeypatch):
+    camera, dest = fake
+    copy(dest)
+    pf.dismiss()
+    monkeypatch.setattr(pf.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(100, 100, 0))  # a full disk
+    copy(dest)  # everything is already there, so it still goes ahead
+    pf.dismiss()
+    (dest / "DCIM" / "Camera" / "b.jpg").unlink()
+    assert "more is needed" in pf.start_copy(["/sdcard/DCIM/Camera"], str(dest))["error"]
+
+
 def test_names_windows_cannot_use():
     assert pf.safe_part('a:b?.jpg') == "a_b_.jpg" and pf.safe_part("CON.jpg") == "_CON.jpg" and pf.safe_part("..") == "_"
 
