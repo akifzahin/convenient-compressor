@@ -18,7 +18,8 @@ _OS = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, "linux")
 TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-%s.zip" % _OS
 INSTALL = {"state": "idle", "pct": 0, "error": ""}
 PAIRING = {"name": "", "password": ""}  # what the QR code on screen says
-NOTE = {"text": ""}  # why the phone has not connected yet, in plain words
+NOTE = {"text": "", "failed": False}  # why the phone has not connected yet, in plain words
+_LAST = {}  # what was last printed, so checking every two seconds does not flood the terminal
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]*:\d{1,5}")
 
 
@@ -61,6 +62,18 @@ def _run(args, timeout=30):
     return (r.stdout + r.stderr).decode("utf-8", "replace").strip()
 
 
+def say(msg):
+    """Print to the terminal (and keep in the log file) for debugging the connection."""
+    LOG.info("phone: %s", msg)
+    print("[phone]", msg, flush=True)
+
+
+def say_changes(key, msg):
+    if _LAST.get(key) != msg:
+        _LAST[key] = msg
+        say(msg)
+
+
 def parse_devices(text):
     out = []
     for line in text.splitlines():
@@ -77,6 +90,13 @@ def new_qr():
     The phone then announces itself on the Wi-Fi under this name."""
     if not PAIRING["name"]:
         PAIRING.update(name="cc-" + secrets.token_hex(4), password=secrets.token_hex(5))
+        _LAST.clear()
+        say("showing a new QR code, waiting for the phone to announce itself as " + PAIRING["name"])
+        try:
+            say("using %s | %s" % (find_adb(), _run(["version"]).replace("\n", " / ")))
+            say("mdns check: " + _run(["mdns", "check"]))
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+            say("could not ask adb about itself: %s" % e)
     return {"qr": qr.matrix("WIFI:T:ADB;S:%s;P:%s;;" % (PAIRING["name"], PAIRING["password"]))}
 
 
@@ -91,29 +111,48 @@ def parse_services(text):
     return out
 
 
+def reset():
+    """'Try again': restart adb (which restarts its Wi-Fi search) and make a new QR code."""
+    say("trying again: restarting adb")
+    PAIRING.update(name="", password="")
+    NOTE.update(text="", failed=False)
+    try:
+        _run(["kill-server"])
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+        say("could not restart adb: %s" % e)
+    return new_qr()
+
+
 def _services():
-    return parse_services(_run(["mdns", "services"]))
+    text = _run(["mdns", "services"])
+    say_changes("mdns", "mdns services: " + (text.replace("\n", " | ") or "(nothing)"))
+    return parse_services(text)
 
 
 def _auto():
     """Finish a QR pairing if the phone has scanned it, then connect to any phone that is already paired."""
     found = _services()
-    NOTE["text"] = "" if found else (
-        "This PC can't see your phone on the Wi-Fi yet. If Wireless debugging is on, allow adb through Windows Firewall."
-    )
+    if not NOTE["failed"]:
+        NOTE["text"] = "" if found else (
+            "This PC can't see your phone on the Wi-Fi yet. If Wireless debugging is on, allow adb through Windows Firewall."
+        )
+    others = [s["name"] for s in found if s["kind"] == "pairing" and s["name"] != PAIRING["name"]]
+    if others:
+        say_changes("others", "a phone is offering to pair under another name: %s" % ", ".join(others))
     for s in found:
         if s["kind"] == "pairing" and PAIRING["name"] and s["name"] == PAIRING["name"]:
             reply = _talk(["pair", s["address"], PAIRING["password"]], r"successfully paired")
-            LOG.info("QR pairing with %s: %s", s["address"], reply)
+            say("QR scanned, pairing with %s: %s" % (s["address"], reply))
             if reply.get("ok"):
                 PAIRING.update(name="", password="")
+                NOTE.update(text="", failed=False)
                 found = _services()
             else:
-                NOTE["text"] = "Your phone was found, but pairing failed: " + reply["error"]
+                NOTE.update(text="Your phone was found, but pairing failed: " + reply["error"], failed=True)
             break
     for s in found:
         if s["kind"] == "connect":
-            _run(["connect", s["address"]])
+            say_changes("connect " + s["address"], "connect %s: %s" % (s["address"], _run(["connect", s["address"]])))
 
 
 def status():
@@ -124,8 +163,12 @@ def status():
         if not any(d["state"] == "device" for d in devices):
             _auto()
             devices = parse_devices(_run(["devices", "-l"]))
-        return {"adb": True, "devices": devices, "note": NOTE["text"]}
+        say_changes("devices", "devices: %s" % (devices or "none"))
+        if any(d["state"] == "device" for d in devices):
+            NOTE.update(text="", failed=False)
+        return {"adb": True, "devices": devices, "note": NOTE["text"], "failed": NOTE["failed"]}
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+        say_changes("error", "error: %s" % e)
         return {"adb": True, "devices": [], "error": str(e)[:200]}
 
 
