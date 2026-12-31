@@ -259,7 +259,8 @@ def test_move_from_android_asks_before_deleting(page, tmp_path):
         if name == "phonedelete":
             move.update(state="deleted", deleted=2, deleted_bytes=20)
         replies = {"phonestatus": {"adb": True, "devices": [{"serial": "x", "state": "device", "name": "Test phone"}]},
-                   "phonefolders": {"state": "done", "folders": [{"path": "/sdcard/DCIM", "name": "DCIM", "files": 2, "bytes": 20}]},
+                   "phonefolders": {"state": "done", "folders": [{"path": "/sdcard/DCIM", "name": "DCIM", "files": 2, "bytes": 20, "videos": 0}]},
+                   "phonecover": {"src": ""},
                    "phonecopystatus": move,
                    "phonecopied": {"files": [{"id": 1, "name": "IMG_1.jpg", "size": 10, "kind": "image", "checked": True}], "more": 0}}
         route.fulfill(json=replies.get(name, {"ok": True}))

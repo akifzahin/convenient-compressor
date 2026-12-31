@@ -166,6 +166,31 @@ def wait_scan():
     raise AssertionError("search stuck")
 
 
+def test_a_folder_cover_comes_from_its_newest_photo(fake, monkeypatch):
+    from PIL import Image
+
+    camera, _ = fake
+    Image.new("RGB", (40, 30), "red").save(camera / "new.jpg")
+    os.utime(camera / "new.jpg", (2_000_000_000, 2_000_000_000))
+    pf.LISTING["folders"]["/sdcard/DCIM/Camera"].append(
+        {"path": "/sdcard/DCIM/Camera/new.jpg", "size": (camera / "new.jpg").stat().st_size, "mtime": 2_000_000_000})
+    fetched = []
+
+    def fetch(serial, remote, local):
+        fetched.append(remote)
+        shutil.copy(camera / remote.rsplit("/", 1)[1], local)
+        return True
+
+    monkeypatch.setattr(pf, "fetch", fetch)
+    pf.COVERS.clear()
+    assert pf.cover("/sdcard/DCIM/Camera")["src"].startswith("data:image/jpeg")
+    pf.cover("/sdcard/DCIM/Camera")
+    assert fetched == ["/sdcard/DCIM/Camera/new.jpg"]  # fetched once, then remembered
+    assert pf.cover("/sdcard/elsewhere") == {"src": ""}
+    big = {"path": "/sdcard/v.mp4", "size": 10**9, "mtime": 1}
+    assert pf.cover_file([big]) is None  # a huge video is not fetched just for a picture
+
+
 def test_names_windows_cannot_use():
     assert pf.safe_part('a:b?.jpg') == "a_b_.jpg" and pf.safe_part("CON.jpg") == "_CON.jpg" and pf.safe_part("..") == "_"
 

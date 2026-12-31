@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { FileVideo, Folder, FolderOpen, Image as ImageIcon, TriangleAlert } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Check, FileVideo, Folder, FolderOpen, Image as ImageIcon, Play, TriangleAlert } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
@@ -7,12 +7,14 @@ import { ScanStats, type ScanNumbers } from "@/shared/components/scan-panel"
 import { api, sleep } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
 import { view } from "@/shared/lib/store"
+import { cn } from "@/shared/lib/utils"
 
 interface PhoneFolder {
   path: string
   name: string
   files: number
   bytes: number
+  videos: number
 }
 
 export interface Move {
@@ -36,6 +38,77 @@ export interface Move {
 }
 
 const count = (n: number) => `${n} file${n === 1 ? "" : "s"}`
+
+const SHADES = ["bg-data", "bg-data/70", "bg-data/85", "bg-data/55"]
+
+// Covers are asked for one after another, and only for tiles that have been scrolled into view.
+let queue: Promise<unknown> = Promise.resolve()
+
+function Cover({ path }: { path: string }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [src, setSrc] = useState("")
+
+  useEffect(() => {
+    let alive = true
+    const watcher = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return
+      watcher.disconnect()
+      queue = queue.then(async () => {
+        if (!alive) return
+        const r = await api<{ src?: string }>("/api/phonecover", { path }).catch(() => null)
+        if (alive && r?.src) setSrc(r.src)
+      })
+    })
+    if (box.current) watcher.observe(box.current)
+    return () => {
+      alive = false
+      watcher.disconnect()
+    }
+  }, [path])
+
+  return (
+    <span ref={box} className="grid size-full place-items-center bg-muted">
+      {src ? <img src={src} alt="" className="size-full object-cover" /> : <Folder className="size-8 text-muted-foreground" />}
+    </span>
+  )
+}
+
+function FolderTile({ folder, checked, onToggle }: { folder: PhoneFolder; checked: boolean; onToggle: () => void }) {
+  const kind = folder.videos === 0 ? "photo" : folder.videos === folder.files ? "video" : "file"
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      title={folder.name}
+      onClick={onToggle}
+      className={cn("rounded-2xl border-2 p-1 text-left", checked ? "border-data bg-data/10" : "border-transparent hover:bg-accent")}
+    >
+      <span className="relative block aspect-square overflow-hidden rounded-xl">
+        <Cover path={folder.path} />
+        <span
+          className={cn(
+            "absolute top-2 left-2 grid size-5 place-items-center rounded-md border-2",
+            checked ? "border-data bg-data text-black" : "border-white bg-black/50",
+          )}
+        >
+          {checked && <Check className="size-3.5" strokeWidth={3} />}
+        </span>
+        {kind === "video" && (
+          <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-black/60 text-white">
+            <Play className="size-3" fill="currentColor" />
+          </span>
+        )}
+        <span className="absolute right-1.5 bottom-1.5 rounded-lg bg-black/65 px-2 py-0.5 text-xs font-bold text-white">{fmt(folder.bytes)}</span>
+      </span>
+      <span className="mt-1.5 block truncate px-1 text-sm font-semibold">{folder.name.split("/").pop()}</span>
+      <span className="block px-1 text-xs text-muted-foreground">
+        {folder.files.toLocaleString()} {kind}
+        {folder.files === 1 ? "" : "s"}
+      </span>
+    </button>
+  )
+}
 
 // Which folders to move: everything on the phone that holds photos or videos, biggest first.
 export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) => void; error: string }) {
@@ -85,6 +158,7 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
 
   const chosen = folders.filter((f) => picked.includes(f.path))
   const bytes = chosen.reduce((sum, f) => sum + f.bytes, 0)
+  const all = folders.reduce((sum, f) => sum + f.bytes, 0)
   const toggle = (path: string) => setPicked((cur) => (cur.includes(path) ? cur.filter((x) => x !== path) : [...cur, path]))
 
   return (
@@ -103,31 +177,27 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
         </div>
       ) : (
         <>
-          <label className="flex cursor-pointer items-center gap-3 px-3 text-sm font-medium">
+          <div>
+            <p className="text-2xl font-extrabold text-data tabular-nums">{fmt(bytes)}</p>
+            <p className="text-xs text-muted-foreground">of {fmt(all)} selected</p>
+            <div className="mt-2 flex h-3 gap-px overflow-hidden rounded-full bg-muted" aria-hidden>
+              {chosen.map((f, i) => (
+                <span key={f.path} className={SHADES[i % SHADES.length]} style={{ width: `${(f.bytes * 100) / all}%` }} />
+              ))}
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 px-1 text-sm font-medium">
             <Checkbox
               checked={chosen.length === folders.length ? true : chosen.length > 0 ? "indeterminate" : false}
               onCheckedChange={() => setPicked(chosen.length === folders.length ? [] : folders.map((f) => f.path))}
             />
             Select all ({folders.length} folder{folders.length === 1 ? "" : "s"})
           </label>
-          <ul className="max-h-64 overflow-y-auto rounded-xl border">
+          <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto">
             {folders.map((f) => (
-              <li key={f.path}>
-                <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent">
-                  <Checkbox checked={picked.includes(f.path)} onCheckedChange={() => toggle(f.path)} />
-                  <Folder className="size-4 shrink-0 text-data" />
-                  <span className="min-w-0 flex-1 truncate text-sm" title={f.name}>
-                    {f.name}
-                  </span>
-                  <span className="text-right text-xs text-muted-foreground tabular-nums">
-                    {fmt(f.bytes)}
-                    <br />
-                    {count(f.files)}
-                  </span>
-                </label>
-              </li>
+              <FolderTile key={f.path} folder={f} checked={picked.includes(f.path)} onToggle={() => toggle(f.path)} />
             ))}
-          </ul>
+          </div>
           <Button className="w-full" disabled={chosen.length === 0} onClick={() => onCopy(picked)}>
             {chosen.length === 0 ? "Tick folders to copy" : `Choose where to copy ${fmt(bytes)}`}
           </Button>

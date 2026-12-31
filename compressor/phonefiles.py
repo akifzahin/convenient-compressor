@@ -8,11 +8,12 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import core, phone
+from . import core, phone, thumbs
 from .core import EXTS, LOG, VIDEO_EXTS
 
 ROOT = "/sdcard"
@@ -25,6 +26,9 @@ CANCEL = threading.Event()
 SCAN = {"state": "idle"}  # the search for photos: idle, scanning, done, cancelled, error
 SCAN_CANCEL = threading.Event()
 LOCK = threading.Lock()
+VIDEOS = VIDEO_EXTS | {".3gp"}
+COVERS = {}  # (phone, path, size, time) -> small picture, so a folder's cover is fetched once
+COVER_LOCK = threading.Lock()  # one at a time, so the phone is not asked for dozens of files at once
 RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
 
 
@@ -112,7 +116,7 @@ def run_scan(serial, own):
             for f in parse_files(b"".join(e + b"//\n" for e in entries).decode("utf-8", "replace")):
                 folder = f["path"].rsplit("/", 1)[0]
                 groups.setdefault(folder, []).append(f)
-                SCAN["videos" if os.path.splitext(f["path"])[1].lower() in VIDEO_EXTS | {".3gp"} else "images"] += 1
+                SCAN["videos" if os.path.splitext(f["path"])[1].lower() in VIDEOS else "images"] += 1
                 SCAN["bytes"] += f["size"]
                 SCAN["folder"] = folder[len(ROOT) + 1:]
         if SCAN_CANCEL.is_set():
@@ -127,8 +131,47 @@ def run_scan(serial, own):
         SCAN.update(state="error", error=str(e)[:200])
 
 
+def is_video(path):
+    return os.path.splitext(path)[1].lower() in VIDEOS
+
+
+def cover_file(files):
+    """The file to picture a folder with: its newest photo, or else its newest video that is quick to fetch."""
+    photos = [f for f in files if not is_video(f["path"]) and f["size"] <= 40 * 1024 ** 2]
+    small = [f for f in files if is_video(f["path"]) and f["size"] <= 30 * 1024 ** 2]
+    return max(photos or small, key=lambda f: f["mtime"], default=None)
+
+
+def cover(folder):
+    """A small picture for one listed folder, as a data address. Empty when there is none to show."""
+    f = cover_file(LISTING["folders"].get(str(folder), []))
+    if not f or busy() or SCAN["state"] == "scanning":
+        return {"src": ""}
+    key = (LISTING["phone"], f["path"], f["size"], f["mtime"])
+    with COVER_LOCK:
+        if key not in COVERS:
+            try:
+                serial, _ = current_phone(LISTING["phone"])
+                with tempfile.TemporaryDirectory() as tmp:
+                    local = os.path.join(tmp, "cover" + os.path.splitext(f["path"])[1].lower())
+                    if not fetch(serial, f["path"], local):
+                        return {"src": ""}
+                    COVERS[key] = thumbs.file_thumb(local, "video" if is_video(local) else "image", 240)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+                phone.say("no cover for %s: %s" % (folder, e))
+                return {"src": ""}
+    return {"src": COVERS[key]}
+
+
+def fetch(serial, remote, local):
+    """One small file from the phone, for a cover."""
+    return subprocess.run([phone.find_adb(), "-s", serial, "pull", remote, local], capture_output=True, timeout=60,
+                          creationflags=phone.NOWIN, env=phone.env()).returncode == 0
+
+
 def folder_rows():
-    rows = [{"path": p, "name": p[len(ROOT) + 1:] or "Phone storage", "files": len(v), "bytes": sum(f["size"] for f in v)}
+    rows = [{"path": p, "name": p[len(ROOT) + 1:] or "Phone storage", "files": len(v), "bytes": sum(f["size"] for f in v),
+             "videos": sum(is_video(f["path"]) for f in v)}
             for p, v in LISTING["folders"].items()]
     return sorted(rows, key=lambda r: -r["bytes"])
 
@@ -356,7 +399,7 @@ def copied(limit=500):
             if not it or it["path"] != f["local"]:
                 f["id"] = core.NEXT_ID[0]
                 core.NEXT_ID[0] += 1
-                video = os.path.splitext(f["local"])[1].lower() in VIDEO_EXTS | {".3gp"}
+                video = is_video(f["local"])
                 it = core.ITEMS[f["id"]] = {"id": f["id"], "path": f["local"], "name": os.path.basename(f["local"]), "size": f["size"],
                                             "kind": "video" if video else "image", "new_size": None, "psnr": None, "q": "",
                                             "status": "pending", "msg": ""}

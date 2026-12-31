@@ -636,6 +636,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(phone.connect(body.get("address")))
             if path == "/api/phonefolders":
                 return self._json(phonefiles.folders(body.get("fresh") is True))
+            if path == "/api/phonecover":
+                return self._json(phonefiles.cover(body.get("path")))
             if path == "/api/phonescancancel":
                 return self._json(phonefiles.cancel_scan())
             if path == "/api/phonecopy":
