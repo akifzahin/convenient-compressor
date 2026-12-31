@@ -32,6 +32,26 @@ def stop(proc):
         proc.terminate()
 
 
+def pids_on(netstat, ports):
+    """Which processes are listening on these ports, read from 'netstat -ano' (Windows)."""
+    found = set()
+    for line in netstat.splitlines():
+        parts = line.split()
+        if len(parts) == 5 and parts[3] == "LISTENING" and parts[1].rsplit(":", 1)[-1] in ports:
+            found.add(parts[4])
+    return found
+
+
+def stop_all():
+    """For the VS Code stop button: end whatever is still serving the app."""
+    if os.name != "nt":
+        return 0
+    out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, errors="replace").stdout
+    for pid in pids_on(out, {"8765", "5173"}):
+        subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True)
+    return 0
+
+
 def main():
     if listening(8765) or listening(5173):
         print("The app already seems to be running. Close the other window first.")
@@ -65,4 +85,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stop_all() if "--stop" in sys.argv else main())
