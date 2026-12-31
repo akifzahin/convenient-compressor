@@ -202,6 +202,17 @@ def _timed_check(i):
     return problem
 
 
+def replace_original(i):
+    """"Replace as I go": deletes one original for good, only after the same checks as the button.
+    Returns (removed, what happened)."""
+    it = ITEMS[i]
+    path = it["path"]
+    bad = _timed_check(i)
+    ok, msg = (False, bad) if bad else remove_many([path], True)[path]
+    LOG.info("original %s: %s: %s", "removed" if ok else "KEPT", path, msg)
+    return ok, msg[:160]
+
+
 BATCH = 50  # files moved in one go: far quicker than one at a time, and the bar still moves
 
 

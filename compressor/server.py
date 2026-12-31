@@ -447,7 +447,8 @@ class H(BaseHTTPRequestHandler):
                                imgfmt=o.get("imgfmt") if o.get("imgfmt") in ("webp", "jpeg") else "webp",
                                vcodec=o.get("vcodec") if o.get("vcodec") in CODECS else "hevc",
                                maxside=o.get("maxside") if o.get("maxside") in MAX_SIDES else 0,
-                               recycle=o.get("recycle") is True, skip_efficient=o.get("skip_efficient") is True,
+                               recycle=o.get("recycle") is True and o.get("replace") is not True,
+                               replace=o.get("replace") is True, skip_efficient=o.get("skip_efficient") is True,
                                skip_test=o.get("skip_test") is True,
                                stop_after=max(0.0, min(1000.0, float(o.get("stop_after") or 0))))
                     ENC_METHOD[0] = OPT["effort"]
@@ -497,7 +498,7 @@ class H(BaseHTTPRequestHandler):
                 for i in ids:  # same file name in several folders: matching old outputs also compares the picture
                     ITEMS[i]["dupstem"] = ITEMS[i]["kind"] == "image" and stems.get(os.path.splitext(ITEMS[i]["name"])[0].lower(), 0) > 1
                 if not body.get("force"):
-                    warn = disk_warning(ids, outdir)
+                    warn = disk_warning(ids, outdir, OPT["replace"])
                     if warn:
                         return self._json({"confirm": warn})
                 JOB["pause"] = threading.Event()

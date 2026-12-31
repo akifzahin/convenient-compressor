@@ -22,7 +22,7 @@ Python backend (stdlib web server) + React frontend. Windows is the main target;
 
 ## Conventions
 - UI: simple, not overwhelming. One big savings number, progress bars, plain words. Sentence case, no jargon.
-- Never delete or overwrite a user's original file without the explicit delete step. Outputs are new files with suffixes (`_ccsmall.jpg`, `.webp`, `_cc480p`, ...).
+- Never delete or overwrite a user's original file without the explicit delete step ("Replace as I go" counts: off by default, warned and confirmed). Outputs are new files with suffixes (`_ccsmall.jpg`, `.webp`, `_cc480p`, ...).
 - Files already compressed (the `_cc` mark) are skipped. An old-style name (`_480p`, `_small`) is skipped only if the history lists it as ours or its original sits next to it (bigger, same "date modified"). Ultra HDR / Motion Photo / HDR files are protected unless the user opts out.
 - Backend binds to 127.0.0.1 only, checks Host and the `X-Token` header, and exits when the browser stops pinging.
 - Runtime data (database, settings, logs, reports, downloaded FFmpeg) lives in %LOCALAPPDATA%\ConvenientCompressor (override with CC_DATA_DIR), not in the repo.

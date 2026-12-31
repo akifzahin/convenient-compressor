@@ -176,7 +176,6 @@ def test_stop_after_and_skip_are_offered(page, media):
     expect(page.get_by_text("Biggest savings go first.", exact=False)).to_be_visible()
     open_row(page, "Videos")
     expect(page.get_by_text(re.compile("Videos would come to about"))).to_be_visible(timeout=90000)
-    page.get_by_text("Advanced").click()
     expect(page.get_by_role("checkbox", name="Skip videos that are already small for their length")).to_be_checked()
     compress(page)
 
@@ -219,6 +218,22 @@ def test_progress_screen_has_files_and_log(page, media):
     expect(page.get_by_label("Log", exact=True)).to_have_value(re.compile("done "))
 
 
+def test_replace_as_i_go_warns_then_deletes_the_originals(page, media):
+    before = snapshot(media)
+    to_options(page, media)
+    button(page, "Replace as I go (saves space)").click()
+    expect(page.get_by_text("Originals are deleted for good")).to_be_visible()
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    compress(page)
+    assert "DELETED FOR GOOD" in asked[0]
+    assert not set(before) & set(snapshot(media)), "an original was left behind"
+    assert len(new_files(media, before, {".webp"})) == 2
+    assert len(new_files(media, before, {".mp4"})) == 1
+    expect(page.get_by_text("deleted for good as it went", exact=False)).to_be_visible()
+    expect(page.get_by_text("Empty the Recycle Bin")).to_be_hidden()
+
+
 def test_move_from_android_opens_and_closes(page):
     button(page, "Start").click()
     button(page, "Move from Android").click()
@@ -237,7 +252,6 @@ def test_a_video_left_alone_by_the_test_can_be_compressed_anyway(page, tmp_path)
                     "-pix_fmt", "yuv420p", str(folder / "long.mp4")], check=True)
     to_options(page, folder)
     open_row(page, "Videos")
-    page.get_by_text("Advanced", exact=True).click()
     page.get_by_label("Skip videos that are already small for their length").uncheck()
     compress(page)
     expect(page.get_by_text("Left alone after a short test")).to_be_visible()

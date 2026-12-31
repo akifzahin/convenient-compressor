@@ -204,17 +204,14 @@ export function FineTune({
                 ? `Skip the ${hdrFound.toLocaleString()} HDR video${hdrFound === 1 ? "" : "s"}, so their colours are not washed out`
                 : "Skip HDR videos, so their colours are not washed out",
             )}
-          <details>
-            <summary className="cursor-pointer text-sm text-muted-foreground">Advanced</summary>
-            <label className="mt-2 flex items-start gap-2.5 text-sm">
-              <Checkbox className="mt-0.5" checked={skipEff} onCheckedChange={(v) => patch({ skipEff: v === true })} />
-              <span>Skip videos that are already small for their length</span>
-            </label>
-            <label className="mt-2 flex items-start gap-2.5 text-sm">
-              <Checkbox className="mt-0.5" checked={skipTest} onCheckedChange={(v) => patch({ skipTest: v === true })} />
-              <span>Try short pieces first and skip videos that would barely shrink</span>
-            </label>
-          </details>
+          <label className="flex items-start gap-2.5 text-sm">
+            <Checkbox className="mt-0.5" checked={skipEff} onCheckedChange={(v) => patch({ skipEff: v === true })} />
+            <span>Skip videos that are already small for their length</span>
+          </label>
+          <label className="flex items-start gap-2.5 text-sm">
+            <Checkbox className="mt-0.5" checked={skipTest} onCheckedChange={(v) => patch({ skipTest: v === true })} />
+            <span>Try short pieces first and skip videos that would barely shrink</span>
+          </label>
         </Row>
       )}
       <Row

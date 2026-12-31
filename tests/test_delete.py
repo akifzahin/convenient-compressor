@@ -56,3 +56,18 @@ def test_one_slow_file_does_not_hold_the_counter(monkeypatch):
     out = delete.delete_originals([0, 1, 2, 3], False)
     assert seen == [3]
     assert [r["msg"] for r in out] == ["kept 0", "kept 1", "kept 2", "kept 3"]
+
+
+def test_replace_as_i_go_only_removes_a_checked_copy(tmp_path, monkeypatch):
+    original, copy = tmp_path / "a.png", tmp_path / "a.webp"
+    delete.Image.new("RGB", (40, 30)).save(str(original))
+    delete.Image.new("RGB", (40, 30)).save(str(copy))
+    item = {"path": str(original), "new_path": str(copy), "new_size": os.path.getsize(copy), "kind": "image",
+            "status": "ok", "mtime_ns": os.stat(original).st_mtime_ns}
+    monkeypatch.setitem(delete.ITEMS, 999, item)
+    copy.write_bytes(b"broken")
+    ok, why = delete.replace_original(999)
+    assert not ok and original.exists() and "kept" in why
+    delete.Image.new("RGB", (40, 30)).save(str(copy))
+    ok, _ = delete.replace_original(999)
+    assert ok and not original.exists() and copy.exists()

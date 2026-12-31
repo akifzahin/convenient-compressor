@@ -91,7 +91,7 @@ export function Results() {
   const compressAnyway = async (id: number) => {
     if (!lastStart || !allItems[id]) return
     const kept = Object.fromEntries(Object.entries(all).filter(([k]) => Number(k) !== id))
-    const opts = { ...(lastStart.opts as object), skip_test: false, skip_efficient: false, recycle: false, stop_after: 0, after: "none" }
+    const opts = { ...(lastStart.opts as object), skip_test: false, skip_efficient: false, recycle: false, replace: false, stop_after: 0, after: "none" }
     const r = await api<StartResp>("/api/start", { ...lastStart, ids: [id], opts, force: true })
     if (r.error) {
       setMsg(r.error)
@@ -146,8 +146,10 @@ export function Results() {
       </h1>
       <p className="mt-2 mb-6 text-muted-foreground">
         {cancelled
-          ? "Finished files are remembered, so you can run it again later."
-          : freed
+          ? `Finished files are remembered, so you can run it again later.${recycled?.replaced && recycled.ok ? ` ${recycled.ok} original${recycled.ok === 1 ? " was" : "s were"} already deleted.` : ""}`
+          : recycled?.replaced
+            ? "Originals with a checked copy were deleted as it went."
+            : freed
             ? "Your originals are in the Recycle Bin."
             : "Your originals are still here. Nothing has been deleted."}
       </p>
@@ -195,7 +197,7 @@ export function Results() {
           <Step n={2} title="Remove the big originals" done={freed}>
             {recycled ? (
               <p className="text-sm text-muted-foreground">
-                {recycled.ok} moved to the Recycle Bin.
+                {recycled.ok} {recycled.replaced ? "deleted for good as it went." : "moved to the Recycle Bin."}
                 {recycled.failed > 0 && ` ${recycled.failed} kept because the safety check failed: ${recycled.msg}`}
               </p>
             ) : (
@@ -223,11 +225,13 @@ export function Results() {
               </>
             )}
           </Step>
-          <Step n={3} title="Empty the Recycle Bin" waiting={!freed}>
-            <p className="text-sm text-muted-foreground">
-              Only then do you get <span className="font-semibold text-data">{fmt(Math.max(0, saved))}</span> back.
-            </p>
-          </Step>
+          {!recycled?.replaced && (
+            <Step n={3} title="Empty the Recycle Bin" waiting={!freed}>
+              <p className="text-sm text-muted-foreground">
+                Only then do you get <span className="font-semibold text-data">{fmt(Math.max(0, saved))}</span> back.
+              </p>
+            </Step>
+          )}
         </>
       )}
 

@@ -51,6 +51,7 @@ export interface Recycled {
   ok: number
   failed: number
   msg: string
+  replaced?: boolean // deleted for good, one by one, during the run
 }
 
 export interface FFInfo {

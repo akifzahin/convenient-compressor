@@ -71,6 +71,7 @@ interface AppState {
   vaudio: VAudio
   maxside: MaxSide
   recycle: boolean
+  replace: boolean // delete each original for good once its copy is checked
   skipEff: boolean // leave videos that are already small for their length
   stopAfter: number // hours, 0 = run until done
   skipTest: boolean // try short pieces first and leave videos that would barely shrink
@@ -117,6 +118,7 @@ export const useApp = create<AppState>()((set) => ({
   vaudio: "keep",
   maxside: 0,
   recycle: false,
+  replace: false,
   skipEff: true,
   stopAfter: 0,
   skipTest: true,

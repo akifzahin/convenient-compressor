@@ -8,7 +8,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from .core import ITEMS, JOB, LOCK, LOG, OPT, REPORT_DIR, VERSION
-from .delete import delete_originals
+from .delete import delete_originals, replace_original
 from .images import process, process_video
 from .insights import video_info, video_saving
 from .state import db_commit, db_run_end
@@ -200,6 +200,23 @@ def run_job(ids, preset, meta):
         if deadline:  # not everything will fit, so the biggest savings go first
             worth = {i: video_saving(video_info(ITEMS[i]["path"]), ITEMS[i]["size"], OPT["height"], OPT["fps"])[0] for i in videos}
             videos.sort(key=lambda i: worth[i], reverse=True)
+        elif OPT["replace"]:  # smallest first, so space is freed before the big ones need it
+            videos.sort(key=lambda i: ITEMS[i]["size"])
+        replaced = []
+        if OPT["replace"]:
+            JOB["recycled"] = {"ok": 0, "failed": 0, "msg": "", "replaced": True}
+
+        def replace(item):
+            if item.get("status") not in ("ok", "done") or not item.get("new_path"):
+                return
+            ok, msg = replace_original(item["id"])
+            with LOCK:
+                if ok:
+                    replaced.append(item["id"])
+                    JOB["recycled"]["ok"] += 1
+                else:
+                    JOB["recycled"]["failed"] += 1
+                    JOB["recycled"]["msg"] = JOB["recycled"]["msg"] or msg
 
         def in_time(work, item, *args):
             if deadline and time.time() >= deadline:
@@ -208,6 +225,11 @@ def run_job(ids, preset, meta):
                     JOB["results"].append(dict(item))
                 return
             work(item, *args)
+            if OPT["replace"]:
+                try:
+                    replace(item)
+                except Exception as e:  # noqa
+                    LOG.warning("removing an original failed: %s: %s", item["path"], e, exc_info=True)
 
         with ThreadPoolExecutor(max_workers=workers) as ex:
             for i in ids:
@@ -231,12 +253,16 @@ def run_job(ids, preset, meta):
                 recycle_originals(ids, meta)
         except Exception as e:  # noqa
             LOG.warning("removing originals failed: %s", e, exc_info=True)
+        if OPT["replace"] and replaced:  # marked last, so the history still counts what was saved
+            for i in replaced:
+                ITEMS[i]["status"] = "deleted"
+            write_report(meta)
         keep_awake(False)
         JOB["running"] = False
         after_run(cancelled)
 
 
-def disk_warning(ids, outdir):
+def disk_warning(ids, outdir, replace=False):
     need = {}
     for i in ids:
         it = ITEMS[i]
@@ -246,7 +272,11 @@ def disk_warning(ids, outdir):
         except OSError:
             continue
         cur = need.setdefault(dev, [folder, 0.0])
-        cur[1] += it["size"] * (0.35 if it["kind"] == "image" else 0.6)
+        copy = it["size"] * (0.35 if it["kind"] == "image" else 0.6)
+        if replace and os.stat(os.path.dirname(it["path"])).st_dev == dev:
+            cur[1] = max(cur[1], copy)  # each original makes room for the next: only the biggest copy counts
+        else:
+            cur[1] += copy
     msgs = []
     for folder, nb in need.values():
         try:

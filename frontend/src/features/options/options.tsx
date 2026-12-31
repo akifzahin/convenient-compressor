@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Trash2 } from "lucide-react"
+import { Replace, Trash2 } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { FolderBrowser } from "@/shared/components/folder-browser"
@@ -29,7 +29,7 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, vspeed, imgfmt, vcodec, skipEff, skipTest, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, replace, vspeed, imgfmt, vcodec, skipEff, skipTest, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [estPct, setEstPct] = useState<number | null>(null)
@@ -121,6 +121,7 @@ export function Options() {
       return
     }
     if (recycle && !force && !window.confirm("When it's finished, originals that have a checked, good copy will be moved to the Recycle Bin. Go ahead?")) return
+    if (replace && !force && !window.confirm("Each original will be DELETED FOR GOOD as soon as its copy passes a check. This can't be undone. Go ahead?")) return
     setBusy(true)
     setMsg("")
     await api("/api/qecancel")
@@ -133,7 +134,7 @@ export function Options() {
       video,
       ids,
       settings: { react: true, folders, files, recursive, ...choices },
-      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, skip_efficient: skipEff, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, replace, skip_efficient: skipEff, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
     }
     const r = await api<StartResp>("/api/start", body)
@@ -147,7 +148,7 @@ export function Options() {
       return
     }
     void api("/api/settings", { set: choices })
-    patch({ step: "progress", lastStart: body, earlier: {}, recycle: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
+    patch({ step: "progress", lastStart: body, earlier: {}, recycle: false, replace: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
   }
 
   const goal = goalOf({ preset, imgfmt, maxside, vres, vfps, vq, vaudio, vcodec, vspeed }, !!ff?.gpu, totals.photos > 0, totals.videos > 0)
@@ -160,7 +161,7 @@ export function Options() {
         <div>
           <h1 className="display text-3xl font-extrabold tracking-tight sm:text-4xl">How small should they get?</h1>
           <p className="mt-2 text-muted-foreground">
-            {list.length.toLocaleString()} file{list.length === 1 ? "" : "s"}, {fmt(totals.bytes)}. {recycle ? "Originals go to the Recycle Bin afterwards." : "Your originals are kept."}
+            {list.length.toLocaleString()} file{list.length === 1 ? "" : "s"}, {fmt(totals.bytes)}. {replace ? "Each original is deleted once its copy is checked." : recycle ? "Originals go to the Recycle Bin afterwards." : "Your originals are kept."}
           </p>
           {scope && (
             <p className="mt-1 text-sm text-muted-foreground">
@@ -264,10 +265,25 @@ export function Options() {
                 <option value="shutdown">Shut down</option>
               </select>
             </label>
-            <Button variant={recycle ? "default" : "outline"} aria-pressed={recycle} className="h-auto w-full py-2 whitespace-normal" onClick={() => patch({ recycle: !recycle })}>
+            <Button variant={recycle ? "default" : "outline"} aria-pressed={recycle} className="h-auto w-full py-2 whitespace-normal" onClick={() => patch({ recycle: !recycle, replace: false })}>
               <Trash2 />
               {recycle ? "Will move originals to Recycle Bin" : "Move originals to Recycle Bin"}
             </Button>
+            <Button variant={replace ? "destructive" : "outline"} aria-pressed={replace} className="h-auto w-full py-2 whitespace-normal" onClick={() => patch({ replace: !replace, recycle: false })}>
+              <Replace />
+              {replace ? "Replace as I go is on" : "Replace as I go (saves space)"}
+            </Button>
+            {replace && (
+              <div role="note" className="space-y-1 rounded-lg bg-[var(--warning-bg)] p-3 text-sm">
+                <p className="font-semibold">⚠️ Originals are deleted for good</p>
+                <ul className="list-disc space-y-1 pl-4">
+                  <li>Each one goes right after its copy is checked.</li>
+                  <li>Not to the Recycle Bin. You can't undo it.</li>
+                  <li>The check can't tell if a copy looks good. Try a few files first.</li>
+                </ul>
+                <p>Only use this when your drive is nearly full.</p>
+              </div>
+            )}
             <Button size="lg" className="w-full" disabled={busy} onClick={() => void start()}>
               Compress now
             </Button>
