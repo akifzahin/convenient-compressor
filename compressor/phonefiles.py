@@ -19,6 +19,9 @@ from . import core, phone, thumbs
 from .core import DATA_DIR, EXTS, LOG, VIDEO_EXTS
 
 ROOT = "/sdcard"
+# Where phones keep the files of cloned apps (a second Instagram, say). 999 is used by most makers, 95 by Samsung.
+# Other numbers can be other people's accounts, so they are left alone.
+CLONES = ("/storage/emulated/999", "/storage/emulated/95")
 # more than the app can compress: moving off the phone should not leave photos behind
 MEDIA = EXTS | VIDEO_EXTS | {".heic", ".heif", ".webp", ".gif", ".dng", ".3gp"}
 STALL_AFTER = 120  # seconds without a single new byte before a copy is given up
@@ -127,13 +130,22 @@ def current_phone(wanted=""):
     raise PhoneError("The phone is not connected. Connect the same phone again." if wanted else "The phone is not connected.")
 
 
+def rel(path):
+    """A phone path as shown to the user and used for the folders on the PC."""
+    for clone in CLONES:
+        if path == clone or path.startswith(clone + "/"):
+            return "Cloned apps" + path[len(clone):]
+    return path[len(ROOT) + 1:]
+
+
 def list_script():
     names = " -o ".join("-iname '*%s'" % e for e in sorted(MEDIA))
     # Folders that are never listed are not even entered, which saves most of the waiting.
-    skip = " -o ".join("-path %s" % shlex.quote(ROOT + sep + p) for p in ("Android/data", "Android/obb") for sep in ("/", "//"))
+    roots = (ROOT,) + CLONES  # a phone without cloned apps just has nothing at the extra places
+    skip = " -o ".join("-path %s" % shlex.quote(r + sep + p) for r in roots for p in ("Android/data", "Android/obb") for sep in ("/", "//"))
     # stat runs on 200 files at a time so results arrive steadily. "//" cannot be in a file name, so it ends each entry safely.
     return ("find %s \\( -name '.*' -o %s \\) -prune -o -type f \\( %s \\) -print0 2>/dev/null"
-            " | xargs -0 -r -n 200 stat -c '%%s %%Y %%n//' 2>/dev/null\necho\n" % (shlex.quote(ROOT + "/"), skip, names))
+            " | xargs -0 -r -n 200 stat -c '%%s %%Y %%n//' 2>/dev/null\necho\n" % (" ".join(shlex.quote(r + "/") for r in roots), skip, names))
 
 
 def parse_files(text):
@@ -143,7 +155,7 @@ def parse_files(text):
         if not m:
             continue
         path = re.sub("/{2,}", "/", m.group(3))
-        if path.startswith(ROOT + "/") and not any(c in path for c in "\r\n"):
+        if path.startswith(tuple(r + "/" for r in (ROOT,) + CLONES)) and not any(c in path for c in "\r\n"):
             out.append({"path": path, "size": int(m.group(1)), "mtime": int(m.group(2))})
     return out
 
@@ -185,7 +197,7 @@ def run_scan(serial, own):
                 groups.setdefault(folder, []).append(f)
                 SCAN["videos" if os.path.splitext(f["path"])[1].lower() in VIDEOS else "images"] += 1
                 SCAN["bytes"] += f["size"]
-                SCAN["folder"] = folder[len(ROOT) + 1:]
+                SCAN["folder"] = rel(folder)
         if SCAN_CANCEL.is_set():
             SCAN["state"] = "cancelled"
         else:
@@ -237,7 +249,7 @@ def fetch(serial, remote, local):
 
 
 def folder_rows():
-    rows = [{"path": p, "name": p[len(ROOT) + 1:] or "Phone storage", "files": len(v), "bytes": sum(f["size"] for f in v),
+    rows = [{"path": p, "name": rel(p) or "Phone storage", "files": len(v), "bytes": sum(f["size"] for f in v),
              "videos": sum(is_video(f["path"]) for f in v)}
             for p, v in LISTING["folders"].items()]
     return sorted(rows, key=lambda r: -r["bytes"])
@@ -309,7 +321,7 @@ def shorten(name, room, key):
 
 def local_path(dest, remote):
     """Where a phone file goes on this PC. Names are only shortened when Windows could not take them."""
-    raw = remote[len(ROOT) + 1:].split("/")
+    raw = rel(remote).split("/")
     parts = [safe_part(p) for p in raw]
     folders = [shorten(p, 200, "/".join(raw[:i + 1])) for i, p in enumerate(parts[:-1])]
     for room in (60, 30, 16):  # long folders are cut the same way for every file inside them
@@ -397,7 +409,7 @@ def keep(item, part, target):
     MOVE["moved"] = MOVE.get("moved", 0) + item["size"]
     with DATA:
         item["local"] = target
-    note("Copied " + item["path"][len(ROOT) + 1:])
+    note("Copied " + rel(item["path"]))
 
 
 def copy_one(serial, item, dest):
@@ -407,7 +419,7 @@ def copy_one(serial, item, dest):
     if there:
         with DATA:
             item["local"] = target
-        note("Already on this PC: " + item["path"][len(ROOT) + 1:])
+        note("Already on this PC: " + rel(item["path"]))
         return
     part = target + ".part"
     try:
@@ -530,7 +542,7 @@ def check_queue(serial, waiting, broken):
 
 
 def fail(item, why):
-    name = item["path"][len(ROOT) + 1:]
+    name = rel(item["path"])
     LOG.warning("phone: %s: %s", name, why)
     note("%s: %s" % (name, why), "WARNING")
     MOVE["failed_count"] += 1
@@ -594,7 +606,7 @@ def run_copy(files, dest):
         for group in groups(files, dest):
             if CANCEL.is_set() or broken:
                 break
-            MOVE["name"] = group[0]["path"][len(ROOT) + 1:]
+            MOVE["name"] = rel(group[0]["path"])
             if len(group) > 1:
                 try:
                     copy_many(serial, group, dest)

@@ -331,6 +331,16 @@ def test_delete_can_be_stopped_and_carried_on(fake, monkeypatch):
     assert pf.MOVE["deleted"] == 152 and list(camera.iterdir()) == []
 
 
+def test_cloned_app_folders(tmp_path):
+    clone = "/storage/emulated/999/Movies/Instagram/v.mp4"
+    assert pf.rel(clone) == "Cloned apps/Movies/Instagram/v.mp4"
+    assert pf.rel("/sdcard/Movies/v.mp4") == "Movies/v.mp4"
+    assert pf.local_path(str(tmp_path), clone) == os.path.join(str(tmp_path), "Cloned apps", "Movies", "Instagram", "v.mp4")
+    listed = pf.parse_files("5 7 /storage/emulated/999//Movies/Instagram/v.mp4//\n5 7 /storage/emulated/10/x.jpg//\n")
+    assert [f["path"] for f in listed] == [clone]  # other accounts on the phone are not touched
+    assert "/storage/emulated/999/" in pf.list_script()
+
+
 def test_names_windows_cannot_use():
     assert pf.safe_part('a:b?.jpg') == "a_b_.jpg" and pf.safe_part("CON.jpg") == "_CON.jpg" and pf.safe_part("..") == "_"
 
