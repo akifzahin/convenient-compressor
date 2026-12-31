@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { Folder, Loader2, TriangleAlert } from "lucide-react"
+import { Folder, TriangleAlert } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
@@ -55,9 +55,10 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
 
   if (!folders)
     return (
-      <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Looking for photos and videos...
-      </p>
+      <div className="space-y-2 text-center">
+        <p className="text-sm text-muted-foreground">Looking for photos and videos...</p>
+        <Progress aria-label="Looking for photos and videos" />
+      </div>
     )
 
   const chosen = folders.filter((f) => picked.includes(f.path))

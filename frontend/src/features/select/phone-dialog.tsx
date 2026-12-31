@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Download, TriangleAlert, X } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Input } from "@/shared/ui/input"
+import { Progress } from "@/shared/ui/progress"
 import { AndroidIcon } from "@/features/select/android-icon"
 import { api, sleep } from "@/shared/lib/api"
 import { FolderBrowser } from "@/shared/components/folder-browser"
@@ -172,7 +173,12 @@ export function PhoneDialog({ onClose, onCompress }: { onClose: () => void; onCo
           </Button>
         </div>
 
-        {!status && <p className="mt-6 text-center text-sm text-muted-foreground">Looking for your phone...</p>}
+        {!status && (
+          <div className="mt-6 space-y-2 text-center">
+            <p className="text-sm text-muted-foreground">Looking for your phone...</p>
+            <Progress aria-label="Looking for your phone" />
+          </div>
+        )}
 
         {status && !status.adb && (
           <div className="mt-6 space-y-3 text-center">
@@ -225,9 +231,10 @@ export function PhoneDialog({ onClose, onCompress }: { onClose: () => void; onCo
                 )}
               </div>
             ) : (
-              <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                <span className="size-2 animate-pulse rounded-full bg-data" /> Waiting for your phone
-              </p>
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Waiting for your phone</p>
+                <Progress aria-label="Waiting for your phone" />
+              </div>
             )}
 
             <details className="border-t pt-3 text-left text-sm">
