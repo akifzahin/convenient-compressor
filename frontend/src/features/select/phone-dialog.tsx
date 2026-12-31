@@ -4,6 +4,8 @@ import { Button } from "@/shared/ui/button"
 import { Input } from "@/shared/ui/input"
 import { AndroidIcon } from "@/features/select/android-icon"
 import { api, sleep } from "@/shared/lib/api"
+import { FolderBrowser } from "@/shared/components/folder-browser"
+import { PhoneFolders, PhoneMove, type Move } from "@/features/select/phone-files"
 
 interface Phone {
   serial: string
@@ -42,7 +44,7 @@ function Qr({ rows }: { rows: string[] }) {
   )
 }
 
-export function PhoneDialog({ onClose }: { onClose: () => void }) {
+export function PhoneDialog({ onClose, onCompress }: { onClose: () => void; onCompress: (folder: string) => void }) {
   const [status, setStatus] = useState<PhoneStatus | null>(null)
   const [qr, setQr] = useState<string[] | null>(null)
   const [code, setCode] = useState("")
@@ -54,13 +56,34 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
+  const [move, setMove] = useState<Move | null>(null)
+  const [picked, setPicked] = useState<string[] | null>(null) // folders waiting for a place on this PC
+  const [copyError, setCopyError] = useState("")
+
   const phone = status?.devices.find((d) => d.state === "device")
-  const waiting = !!status?.adb && !phone
+  const moving = !!move && move.state !== "idle"
+  const waiting = !!status?.adb && !phone && !moving
   const problem = waiting && (status.failed || status.error || slow)
 
   const refresh = useCallback(async () => {
     setStatus(await api<PhoneStatus>("/api/phonestatus"))
   }, [])
+
+  // A move keeps going when this box is closed, so ask how it stands on opening.
+  const refreshMove = useCallback(async () => {
+    setMove(await api<Move>("/api/phonecopystatus"))
+  }, [])
+  useEffect(() => {
+    void refreshMove()
+  }, [refreshMove])
+
+  const copy = async (dest: string) => {
+    const folders = picked
+    setPicked(null)
+    const r = await api<Reply>("/api/phonecopy", { folders, dest })
+    setCopyError(r.error ?? "")
+    await refreshMove()
+  }
 
   // Look again every two seconds until the phone shows up, so there is nothing to press after scanning.
   useEffect(() => {
@@ -98,11 +121,11 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose()
+      if (e.key === "Escape" && !picked) onClose()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [onClose])
+  }, [onClose, picked])
 
   const install = async () => {
     setMsg("")
@@ -236,12 +259,25 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
         )}
 
         {phone && (
-          <div className="mt-6 rounded-xl bg-data/15 p-6 text-center">
-            <AndroidIcon className="mx-auto size-12 text-data" />
-            <p className="mt-2 text-lg font-bold text-data">Connected to {phone.name}</p>
-            <p className="mt-1 text-sm text-muted-foreground">Choosing and moving files comes in the next update.</p>
+          <p className="mt-4 text-center text-sm font-semibold text-data">Connected to {phone.name}</p>
+        )}
+        {moving && (
+          <div className="mt-4">
+            <PhoneMove move={move} onChange={refreshMove} onCompress={onCompress} />
           </div>
         )}
+        {phone && move && !moving && (
+          <div className="mt-4">
+            <PhoneFolders
+              error={copyError}
+              onCopy={(folders) => {
+                setCopyError("")
+                setPicked(folders)
+              }}
+            />
+          </div>
+        )}
+        {picked && <FolderBrowser title="Copy to which folder?" onPick={(p) => void copy(p)} onClose={() => setPicked(null)} />}
 
         {msg && (
           <p role="status" className="mt-3 text-center text-sm">

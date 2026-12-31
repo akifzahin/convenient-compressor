@@ -76,7 +76,7 @@ def parse_files(text):
 
 def folders():
     """Every folder on the phone holding photos or videos, biggest first."""
-    if MOVE["state"] in ("copying", "checking", "deleting"):
+    if busy():
         return {"error": "A move is already running."}
     try:
         serial, own = current_phone()
@@ -245,7 +245,7 @@ def start_copy(names, dest):
     if not dest or not os.path.isdir(dest):
         return {"error": "Choose a folder on this PC."}
     with LOCK:
-        if MOVE["state"] in ("copying", "checking", "deleting"):
+        if busy():
             return {"error": "A move is already running."}
         files = [dict(f) for n in names or [] for f in LISTING["folders"].get(n, [])]
         if not files:
@@ -260,6 +260,10 @@ def start_copy(names, dest):
                     error="", cancelled=False, deleted=0, deleted_bytes=0, kept=0)
     threading.Thread(target=run_copy, args=(files, dest), daemon=True).start()
     return {"ok": True}
+
+
+def busy():
+    return MOVE["state"] in ("copying", "checking", "deleting")
 
 
 def status():

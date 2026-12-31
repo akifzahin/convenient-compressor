@@ -240,3 +240,38 @@ def test_a_video_left_alone_by_the_test_can_be_compressed_anyway(page, tmp_path)
     button(page, "Compress anyway").click()
     expect(page.get_by_text("Compression complete")).to_be_visible(timeout=180000)
     expect(button(page, "Compress anyway")).to_be_hidden()
+
+
+def test_move_from_android_asks_before_deleting(page, tmp_path):
+    """The phone is faked in the browser: this checks the screens and what they send."""
+    sent = []
+    move = {"state": "idle"}
+    done = {"state": "done", "dest": str(tmp_path), "files_done": 2, "files_total": 2, "bytes_done": 20, "bytes_total": 20,
+            "checked_bytes": 20, "check_total": 20, "verified": 2, "verified_bytes": 20, "failed": [], "failed_count": 0,
+            "error": "", "cancelled": False, "deleted": 0, "deleted_bytes": 0, "kept": 0}
+
+    def answer(route):
+        name = route.request.url.rsplit("/", 1)[1]
+        body = route.request.post_data_json
+        sent.append((name, body))
+        if name == "phonecopy":
+            move.update(done)
+        if name == "phonedelete":
+            move.update(state="deleted", deleted=2, deleted_bytes=20)
+        replies = {"phonestatus": {"adb": True, "devices": [{"serial": "x", "state": "device", "name": "Test phone"}]},
+                   "phonefolders": {"folders": [{"path": "/sdcard/DCIM", "name": "DCIM", "files": 2, "bytes": 20}]},
+                   "phonecopystatus": move}
+        route.fulfill(json=replies.get(name, {"ok": True}))
+
+    page.route("**/api/phone*", answer)
+    page.route("**/api/listdir", lambda r: r.fulfill(json={"path": str(tmp_path), "parent": "", "dirs": [], "files": [], "media": 0}))
+    button(page, "Start").click()
+    button(page, "Move from Android").click()
+    page.get_by_role("checkbox").last.click()
+    page.get_by_role("button", name=re.compile("Choose where to copy")).click()
+    button(page, "Choose this folder").click()
+    button(page, "Delete 2 files from phone").click()
+    assert not [s for s in sent if s[0] == "phonedelete"]  # nothing is deleted before the second yes
+    button(page, "Yes, delete").click()
+    expect(page.get_by_text("2 files deleted from your phone")).to_be_visible()
+    assert ("phonedelete", {"count": 2}) in sent

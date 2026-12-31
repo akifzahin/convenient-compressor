@@ -741,7 +741,7 @@ class H(BaseHTTPRequestHandler):
 def watchdog():
     while True:
         time.sleep(15)
-        if not JOB["running"] and time.time() - LAST_SEEN[0] > 300:
+        if not JOB["running"] and not phonefiles.busy() and time.time() - LAST_SEEN[0] > 300:
             os._exit(0)
 
 

@@ -194,7 +194,16 @@ export function Select() {
       <ScanPanel />
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
 
-      {phone && <PhoneDialog onClose={() => setPhone(false)} />}
+      {phone && (
+        <PhoneDialog
+          onClose={() => setPhone(false)}
+          onCompress={(folder) => {
+            setPhone(false);
+            patch({ folders: [...new Set([...folders, folder])], recursive: true });
+            void next();
+          }}
+        />
+      )}
 
       {browse && (
         <FolderBrowser
