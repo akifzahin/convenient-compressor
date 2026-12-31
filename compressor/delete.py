@@ -41,14 +41,22 @@ def bin_room(path):
     return max(0, capacity - info.size)
 
 
-def check_room(path):
-    """Refuses a file the Recycle Bin can't hold, because Windows would delete it for good instead."""
-    room = bin_room(path)
-    if room is not None and os.path.getsize(path) > room:
+def check_room(path, rooms):
+    """Refuses a file the Recycle Bin can't hold, because Windows would delete it for good instead.
+    rooms remembers the space left on each drive: asking Windows reads through the whole bin, which is slow."""
+    drive = os.path.splitdrive(os.path.abspath(path))[0].lower()
+    if drive not in rooms:
+        rooms[drive] = bin_room(path)
+    if rooms[drive] is None:
+        return
+    size = os.path.getsize(path)
+    if size > rooms[drive]:
         raise OSError("Recycle Bin has no room for it - original kept. Empty the bin or make it bigger")
+    rooms[drive] -= size
 
 
-def win_recycle(path):
+def win_recycle(paths):
+    """Moves several files to the Recycle Bin in one go. Returns {path: why it was kept, or None}."""
     import ctypes
     from ctypes import wintypes
 
@@ -70,25 +78,43 @@ def win_recycle(path):
             ],
         },
     )
-    full = os.path.abspath(path)
-    # Network and removable drives have no Recycle Bin: Windows would delete for good without saying so.
-    if full.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(os.path.splitdrive(full)[0] + "\\") in (2, 4):
-        raise OSError("this drive has no Recycle Bin - original kept")
-    check_room(full)
+    kept, rooms, sending = {}, {}, []
+    for path in paths:
+        full = os.path.abspath(path).replace("/", "\\")
+        try:
+            # Network and removable drives have no Recycle Bin: Windows would delete for good without saying so.
+            if full.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(os.path.splitdrive(full)[0] + "\\") in (2, 4):
+                raise OSError("this drive has no Recycle Bin - original kept")
+            if not os.path.isfile(full):
+                raise OSError("original already gone")
+            check_room(full, rooms)
+            sending.append((path, full))
+        except OSError as e:
+            kept[path] = str(e)
+    if not sending:
+        return kept
     op = S()
     op.hwnd = None
     op.wFunc = 3  # FO_DELETE
-    op.pFrom = os.path.abspath(path).replace("/", "\\") + "\0"  # double-null terminated
+    op.pFrom = "\0".join(full for _, full in sending) + "\0"  # each name ends in a null, the list in two
     op.pTo = None
     op.fFlags = 0x40 | 0x10 | 0x4 | 0x400 | 0x4000  # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
     rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
-    if rc != 0 or op.fAnyOperationsAborted or os.path.exists(path):
-        raise OSError("Recycle Bin refused (code %s)" % rc)
+    left = [(path, full) for path, full in sending if os.path.exists(full)]
+    kept.update({path: None for path, _ in sending})
+    for path, _ in left:
+        kept[path] = "Recycle Bin refused (code %s)" % rc
+    if left and len(sending) > 1 and not op.fAnyOperationsAborted:  # one bad file can stop the lot: try them singly
+        for path, _ in left:
+            kept.update(win_recycle([path]))
+    return kept
 
 
 def recycle(path):
     if os.name == "nt":
-        win_recycle(path)
+        why = win_recycle([path]).get(path)
+        if why:
+            raise OSError(why)
         return "Recycle Bin"
     try:
         from send2trash import send2trash
@@ -106,6 +132,25 @@ def recycle(path):
         dest = os.path.join(dd, "%d_%s" % (n, os.path.basename(path)))
     shutil.move(path, dest)
     return "_squeezer_originals folder"
+
+
+def remove_many(paths, permanent):
+    """Returns {path: (removed, what happened)}."""
+    out = {}
+    if os.name == "nt" and not permanent:
+        for path, why in win_recycle(paths).items():
+            out[path] = (False, why) if why else (True, "moved to Recycle Bin")
+        return out
+    for path in paths:
+        try:
+            if permanent:
+                os.remove(path)
+                out[path] = (True, "deleted permanently")
+            else:
+                out[path] = (True, "moved to " + recycle(path))
+        except Exception as e:  # noqa
+            out[path] = (False, str(e))
+    return out
 
 
 def verify_pair(it):
@@ -157,6 +202,9 @@ def _timed_check(i):
     return problem
 
 
+BATCH = 50  # files moved in one go: far quicker than one at a time, and the bar still moves
+
+
 def delete_originals(ids, permanent):
     PROGRESS.update(running=True, stage="checking", done=0, total=len(ids))
     try:
@@ -169,22 +217,21 @@ def delete_originals(ids, permanent):
                 PROGRESS["done"] += 1
         PROGRESS.update(stage="moving", done=0)
         out = []
-        for i, bad in zip(ids, problems):  # the deleting itself is one at a time
-            it = ITEMS.get(i)
-            ok, msg = False, bad
-            if not bad:
-                try:
-                    if permanent:
-                        os.remove(it["path"])
-                        msg = "deleted permanently"
-                    else:
-                        msg = "moved to " + recycle(it["path"])
-                    it["status"], ok = "deleted", True
-                except Exception as e:  # noqa
-                    msg = str(e)[:160]
-            LOG.info("original %s: %s: %s", "removed" if ok else "KEPT", it["path"] if it else i, msg)
-            out.append({"id": i, "ok": ok, "msg": msg})
-            PROGRESS["done"] += 1
+        for start in range(0, len(ids), BATCH):
+            batch = list(zip(ids[start : start + BATCH], problems[start : start + BATCH]))
+            paths = [ITEMS[i]["path"] for i, bad in batch if not bad]
+            try:
+                done = remove_many(paths, permanent) if paths else {}
+            except Exception as e:  # noqa
+                done = {p: (False, str(e)) for p in paths}
+            for i, bad in batch:
+                it = ITEMS.get(i)
+                ok, msg = (False, bad) if bad else done[it["path"]]
+                if ok:
+                    it["status"] = "deleted"
+                LOG.info("original %s: %s: %s", "removed" if ok else "KEPT", it["path"] if it else i, msg)
+                out.append({"id": i, "ok": ok, "msg": msg[:160]})
+                PROGRESS["done"] += 1
         return out
     finally:
         PROGRESS["running"] = False
