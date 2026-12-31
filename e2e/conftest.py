@@ -28,13 +28,17 @@ def app(tmp_path):
     assert os.path.isfile(os.path.join(ROOT, "frontend", "dist", "index.html")), "build the frontend first: npm run build"
     assert not _listening(), "port 8765 is busy: close the running app first"
     env = dict(os.environ, CC_DEV="1", CC_DATA_DIR=str(tmp_path / "data"))
-    proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "convenient_compressor.py")], env=env)
+    exe = os.environ.get("CC_EXE")  # test a built .exe instead of the source
+    proc = subprocess.Popen([exe] if exe else [sys.executable, os.path.join(ROOT, "convenient_compressor.py")], env=env)
     end = time.time() + 30
     while not _listening():
         assert proc.poll() is None and time.time() < end, "the app did not start"
         time.sleep(0.2)
     yield URL
-    proc.kill()
+    if exe:  # a one-file exe runs as two processes; end both so the port is free for the next test
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+    else:
+        proc.kill()
     proc.wait()
 
 

@@ -1,0 +1,39 @@
+name: Build exe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/build_exe.py
+      - .github/workflows/exe.yml
+
+jobs:
+  exe:
+    name: Windows exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install FFmpeg
+        run: choco install ffmpeg-full -y --no-progress
+      - name: Install build and test tools
+        run: |
+          python -m pip install pyinstaller pillow pillow-heif -r e2e/requirements.txt
+          python -m playwright install chromium
+      - name: Build
+        run: python scripts/build_exe.py
+      - name: Click through the built exe
+        run: python -m pytest e2e -v -k "whole_flow or move_from_android"
+        env:
+          CC_EXE: ${{ github.workspace }}\dist\ConvenientCompressor.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConvenientCompressor
+          path: dist/ConvenientCompressor.exe

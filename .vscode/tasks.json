@@ -2,6 +2,13 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Build exe",
+      "type": "process",
+      "command": "py",
+      "args": ["scripts/build_exe.py"],
+      "problemMatcher": []
+    },
+    {
       "label": "Stop app",
       "type": "process",
       "command": "py",
