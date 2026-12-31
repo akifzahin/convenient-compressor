@@ -14,8 +14,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
-from .core import RECENT, APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS
-from .delete import delete_originals
+from .core import RECENT, APP_DIR, Cancelled, BASE_DIR, DATA_DIR, ENC_METHOD, EXTS, ITEMS, Image, JOB, LAST_SEEN, LOCK, LOG, NEXT_ID, OPT, PRESETS, RESERVED, RUNS, RUN_ID, SKIP_DIRS, VERSION, VIDEO_EXTS, VIDEO_PRESETS, APP_TITLE, FROZEN
+from .delete import PROGRESS as DELETING, delete_originals
 from .desktop import open_ui
 from .dups import open_path
 from .estimate import QE, quick_est
@@ -49,7 +49,7 @@ NO_BUILD = """<!doctype html><meta charset="utf-8"><title>Convenient Compressor<
 <p>In a terminal, open the <code>frontend</code> folder and run <code>npm install</code>, then <code>npm run build</code>.
 Then reload this page.</p>
 <p>Or double-click <code>scripts\\dev.bat</code> and use the page it opens.</p></body>"""
-WINDOW = ["--window" in sys.argv or bool(os.environ.get("CC_WINDOW"))]
+WINDOW = ["--window" in sys.argv or bool(os.environ.get("CC_WINDOW")) or (FROZEN and "--tab" not in sys.argv)]  # the .exe has its own window
 DEV = bool(os.environ.get("CC_DEV"))  # development: fixed port 8765 and token "dev", for the Vite dev server
 
 
@@ -723,11 +723,15 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/allowdelete":
                 JOB["allow_delete"] = bool(body.get("on"))
                 return self._json({"ok": True})
+            if path == "/api/deletestatus":
+                return self._json(dict(DELETING))
             if path == "/api/delete":
                 if not JOB["allow_delete"]:
                     return self._json({"error": "Deleting originals is switched off (tick the checkbox first)."})
                 if JOB["running"]:
                     return self._json({"error": "wait for compression to finish"})
+                if DELETING["running"]:
+                    return self._json({"error": "already moving originals"})
                 res = delete_originals(body.get("ids", []), bool(body.get("permanent")))
                 for rid in {ITEMS[x["id"]].get("run") for x in res if x["ok"] and x["id"] in ITEMS}:
                     if rid in RUNS:
@@ -744,10 +748,30 @@ class H(BaseHTTPRequestHandler):
         self._json({"error": "unknown endpoint"}, 404)
 
 
+def busy():
+    """Work that closing the app would cut off."""
+    return JOB["running"] or phonefiles.busy() or DELETING["running"]
+
+
+def may_close():
+    """Asked when the app's own window is closed: confirm if something is still running."""
+    if not busy():
+        return True
+    if os.name == "nt":
+        import ctypes
+
+        yes_no_warning, yes = 0x4 | 0x30 | 0x100, 6
+        if ctypes.windll.user32.MessageBoxW(0, "Work is still running. Close anyway?", APP_TITLE, yes_no_warning) != yes:
+            return False
+    JOB["cancel"].set()
+    time.sleep(1.5)  # give the running tool a moment to stop
+    return True
+
+
 def watchdog():
     while True:
         time.sleep(15)
-        if not JOB["running"] and not phonefiles.busy() and phonefiles.SCAN["state"] != "scanning" and time.time() - LAST_SEEN[0] > 300:
+        if not busy() and phonefiles.SCAN["state"] != "scanning" and time.time() - LAST_SEEN[0] > 300:
             os._exit(0)
 
 
@@ -777,7 +801,9 @@ def main():
             if webview:
                 threading.Thread(target=srv.serve_forever, daemon=True).start()
                 try:
-                    webview.create_window("Convenient Compressor", url, width=1180, height=860, min_size=(900, 640))
+                    window = webview.create_window(APP_TITLE, url, width=1180, height=860, min_size=(900, 640))
+                    window.events.closing += may_close
+                    window.events.loaded += lambda: LOG.info("window loaded")
                     webview.start()
                     return
                 except Exception as e:  # noqa

@@ -2,8 +2,49 @@
 import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
-from .core import ITEMS, Image
+from .core import ITEMS, LOG, Image
 from .probe import probe_video
+
+
+PROGRESS = {"running": False, "stage": "", "done": 0, "total": 0}  # for the progress bar on the finish screen
+
+
+def bin_room(path):
+    """Bytes the drive's Recycle Bin can still take without Windows deleting anything for good.
+    None when Windows has not recorded a size for this drive."""
+    import ctypes
+    import winreg
+
+    root = os.path.splitdrive(os.path.abspath(path))[0] + "\\"
+    volume = ctypes.create_unicode_buffer(64)
+    if not ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(root, volume, 64):
+        return None
+    guid = volume.value[volume.value.find("{") : volume.value.find("}") + 1]
+    try:
+        key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume" + "\\" + guid
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            if winreg.QueryValueEx(k, "NukeOnDelete")[0]:
+                return 0  # this drive is set to delete straight away
+            capacity = winreg.QueryValueEx(k, "MaxCapacity")[0] * 1024 * 1024
+    except OSError:
+        return None
+
+    class Info(ctypes.Structure):
+        _pack_ = 1 if ctypes.sizeof(ctypes.c_void_p) == 4 else 8
+        _fields_ = [("cbSize", ctypes.c_uint32), ("size", ctypes.c_int64), ("count", ctypes.c_int64)]
+
+    info = Info()
+    info.cbSize = ctypes.sizeof(info)
+    if ctypes.windll.shell32.SHQueryRecycleBinW(root, ctypes.byref(info)) != 0:
+        return None
+    return max(0, capacity - info.size)
+
+
+def check_room(path):
+    """Refuses a file the Recycle Bin can't hold, because Windows would delete it for good instead."""
+    room = bin_room(path)
+    if room is not None and os.path.getsize(path) > room:
+        raise OSError("Recycle Bin has no room for it - original kept. Empty the bin or make it bigger")
 
 
 def win_recycle(path):
@@ -32,12 +73,13 @@ def win_recycle(path):
     # Network and removable drives have no Recycle Bin: Windows would delete for good without saying so.
     if full.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(os.path.splitdrive(full)[0] + "\\") in (2, 4):
         raise OSError("this drive has no Recycle Bin - original kept")
+    check_room(full)
     op = S()
     op.hwnd = None
     op.wFunc = 3  # FO_DELETE
     op.pFrom = os.path.abspath(path).replace("/", "\\") + "\0"  # double-null terminated
     op.pTo = None
-    op.fFlags = 0x40 | 0x10 | 0x4 | 0x400  # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+    op.fFlags = 0x40 | 0x10 | 0x4 | 0x400 | 0x4000  # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
     rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
     if rc != 0 or op.fAnyOperationsAborted or os.path.exists(path):
         raise OSError("Recycle Bin refused (code %s)" % rc)
@@ -106,22 +148,31 @@ def _check_delete(i):
 
 
 def delete_originals(ids, permanent):
-    with ThreadPoolExecutor(max_workers=max(2, min(8, os.cpu_count() or 2))) as ex:  # checks in parallel
-        problems = list(ex.map(_check_delete, ids))
-    out = []
-    for i, bad in zip(ids, problems):  # the deleting itself is one at a time
-        if bad:
-            out.append({"id": i, "ok": False, "msg": bad})
-            continue
-        it = ITEMS[i]
-        try:
-            if permanent:
-                os.remove(it["path"])
-                where = "deleted permanently"
-            else:
-                where = "moved to " + recycle(it["path"])
-            it["status"] = "deleted"
-            out.append({"id": i, "ok": True, "msg": where})
-        except Exception as e:  # noqa
-            out.append({"id": i, "ok": False, "msg": str(e)[:160]})
-    return out
+    PROGRESS.update(running=True, stage="checking", done=0, total=len(ids))
+    try:
+        problems = []
+        with ThreadPoolExecutor(max_workers=max(2, min(8, os.cpu_count() or 2))) as ex:  # checks in parallel
+            for bad in ex.map(_check_delete, ids):
+                problems.append(bad)
+                PROGRESS["done"] += 1
+        PROGRESS.update(stage="moving", done=0)
+        out = []
+        for i, bad in zip(ids, problems):  # the deleting itself is one at a time
+            it = ITEMS.get(i)
+            ok, msg = False, bad
+            if not bad:
+                try:
+                    if permanent:
+                        os.remove(it["path"])
+                        msg = "deleted permanently"
+                    else:
+                        msg = "moved to " + recycle(it["path"])
+                    it["status"], ok = "deleted", True
+                except Exception as e:  # noqa
+                    msg = str(e)[:160]
+            LOG.info("original %s: %s: %s", "removed" if ok else "KEPT", it["path"] if it else i, msg)
+            out.append({"id": i, "ok": ok, "msg": msg})
+            PROGRESS["done"] += 1
+        return out
+    finally:
+        PROGRESS["running"] = False

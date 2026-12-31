@@ -1,6 +1,6 @@
 """Builds dist/ConvenientCompressor.exe: one file, no Python or Node needed to run it.
 
-On this PC once:  py -m pip install pyinstaller pillow pillow-heif
+On this PC once:  py -m pip install pyinstaller pillow pillow-heif pywebview
 Then:             py scripts/build_exe.py
 """
 import os
@@ -20,8 +20,9 @@ def main():
     try:
         import PyInstaller  # noqa: F401
         import pillow_heif  # noqa: F401
+        import webview  # noqa: F401  (the app's own window)
     except ImportError:
-        print("Missing build tools. Run:  py -m pip install pyinstaller pillow pillow-heif")
+        print("Missing build tools. Run:  py -m pip install pyinstaller pillow pillow-heif pywebview")
         return 1
     for command in ([npm, "ci"], [npm, "run", "build"]):
         if subprocess.run(command, cwd=FRONTEND).returncode:

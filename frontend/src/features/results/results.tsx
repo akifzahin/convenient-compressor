@@ -3,6 +3,7 @@ import { FileName } from "@/shared/components/file-name"
 import { FolderOpen } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
+import { Progress } from "@/shared/ui/progress"
 import { Hero } from "@/shared/components/hero"
 import { SqueezeBar } from "@/shared/components/squeeze-bar"
 import { RunLog } from "@/shared/components/run-log"
@@ -18,7 +19,8 @@ export function Results() {
   const { results, earlier, lastStart, outDirUsed, allItems, recycled, more, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
-  const [delDone, setDelDone] = useState(false)
+  const [movedIds, setMovedIds] = useState<number[]>([])
+  const [moving, setMoving] = useState<{ stage: string; done: number; total: number } | null>(null)
 
   const all = { ...earlier, ...results }
   const list = Object.values(all)
@@ -29,7 +31,8 @@ export function Results() {
   const percent = before ? Math.round((saved / before) * 100) : 0
   const others = list.filter((r) => !isDone(r.status))
   const cancelled = list.some((r) => r.status === "cancelled")
-  const deletable = list.filter((r) => isDone(r.status) && r.new_path)
+  const deletable = list.filter((r) => isDone(r.status) && r.new_path && !movedIds.includes(r.id))
+  const delDone = movedIds.length > 0
   const finished = new Set(list.filter((x) => isDone(x.status)).map((x) => x.id))
   const remaining = Object.values(allItems).filter((i) => !finished.has(i.id)).length
 
@@ -66,20 +69,31 @@ export function Results() {
 
   const removeOriginals = async () => {
     if (!window.confirm(`Move ${deletable.length} original file(s) to the Recycle Bin?`)) return
-    await api("/api/allowdelete", { on: true })
-    const r = await api<DeleteResp>("/api/delete", { ids: deletable.map((x) => x.id), permanent: false })
-    await api("/api/allowdelete", { on: false })
-    if (r.error) {
-      setDelMsg(r.error)
-      return
+    setDelMsg("")
+    setMoving({ stage: "checking", done: 0, total: deletable.length })
+    const timer = setInterval(async () => {
+      const p = await api<{ running: boolean; stage: string; done: number; total: number }>("/api/deletestatus")
+      if (p.running) setMoving((m) => m && p)
+    }, 500)
+    try {
+      await api("/api/allowdelete", { on: true })
+      const r = await api<DeleteResp>("/api/delete", { ids: deletable.map((x) => x.id), permanent: false })
+      await api("/api/allowdelete", { on: false })
+      if (r.error) {
+        setDelMsg(r.error)
+        return
+      }
+      const good = (r.results ?? []).filter((x) => x.ok).map((x) => x.id)
+      const bad = (r.results ?? []).filter((x) => !x.ok)
+      setDelMsg(
+        `${good.length} original${good.length === 1 ? "" : "s"} moved to the Recycle Bin.` +
+          (bad.length ? ` ${bad.length} kept: ${bad[0].msg ?? ""}` : ""),
+      )
+      setMovedIds((ids) => [...ids, ...good])
+    } finally {
+      clearInterval(timer)
+      setMoving(null)
     }
-    const okCount = (r.results ?? []).filter((x) => x.ok).length
-    const bad = (r.results ?? []).filter((x) => !x.ok)
-    setDelMsg(
-      `${okCount} original${okCount === 1 ? "" : "s"} moved to the Recycle Bin.` +
-        (bad.length ? ` ${bad.length} kept because the safety check failed: ${bad[0].msg ?? ""}` : ""),
-    )
-    setDelDone(true)
   }
 
   const tiles: [string, string][] = [
@@ -177,21 +191,32 @@ export function Results() {
         </Card>
       )}
 
-      {!recycled && deletable.length > 0 && (
+      {!recycled && (deletable.length > 0 || delMsg) && (
         <Card className="mt-4">
           <CardHeader>
             <CardTitle>Free up the space</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground" hidden={!deletable.length}>
               {deletable.length} original{deletable.length === 1 ? "" : "s"} (
               {fmt(deletable.reduce((s, r) => s + r.size, 0))}) can be removed now that the smaller copies exist. Each one is
               checked against its copy first, and goes to the Recycle Bin so you can restore it.
             </p>
             {delMsg && <p className="rounded-lg bg-[var(--warning-bg)] p-3 text-sm">{delMsg}</p>}
-            <Button variant="outline" disabled={delDone} onClick={removeOriginals}>
-              Move originals to Recycle Bin
-            </Button>
+            {moving ? (
+              <div className="space-y-1.5">
+                <Progress value={moving.total ? (moving.done / moving.total) * 100 : 0} />
+                <p className="text-sm">
+                  {moving.stage === "checking" ? "Checking the copies" : "Moving originals"}: {moving.done} of {moving.total}
+                </p>
+              </div>
+            ) : (
+              deletable.length > 0 && (
+                <Button variant="outline" onClick={removeOriginals}>
+                  Move originals to Recycle Bin
+                </Button>
+              )
+            )}
           </CardContent>
         </Card>
       )}
