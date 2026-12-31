@@ -1,0 +1,153 @@
+import hashlib
+import os
+import shutil
+import time
+
+import pytest
+
+from compressor import phonefiles as pf
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    """A phone that is just a folder on this computer. Only the parts that talk to adb are replaced."""
+    card, dest = tmp_path / "card", tmp_path / "pc"
+    (card / "DCIM" / "Camera").mkdir(parents=True)
+    dest.mkdir()
+    (card / "DCIM" / "Camera" / "a.jpg").write_bytes(b"first photo")
+    (card / "DCIM" / "Camera" / "b.jpg").write_bytes(b"second photo")
+    monkeypatch.setattr(pf, "ROOT", "/sdcard")
+    real = lambda path: card / path[len("/sdcard/"):]  # noqa: E731
+
+    def entry(p):
+        st = p.stat()
+        return {"path": "/sdcard/" + p.relative_to(card).as_posix(), "size": st.st_size, "mtime": int(st.st_mtime)}
+
+    def shell(serial, script, timeout=600):
+        if "rm -f" not in script:
+            raise AssertionError("unexpected script: " + script)
+        out = []
+        for line in script.splitlines()[:-1]:
+            path = line.split("rm -f ")[1].split(" && ")[0].strip("'")
+            size, mtime = map(int, line.split('" ]')[0].rsplit('"', 1)[1].split())
+            st = real(path).stat()
+            if (st.st_size, int(st.st_mtime)) == (size, mtime):
+                real(path).unlink()
+                out.append("D " + line.rsplit("D ", 1)[1].rstrip('"'))
+        return "\n".join(out) + "\n"
+
+    monkeypatch.setattr(pf, "shell", shell)
+    monkeypatch.setattr(pf, "current_phone", lambda wanted="": ("serial", "phone1"))
+    monkeypatch.setattr(pf, "pull", lambda serial, remote, local: bool(shutil.copy2(real(remote), local)))
+    monkeypatch.setattr(pf, "phone_hashes",
+                        lambda serial, files: {f["path"]: hashlib.sha256(real(f["path"]).read_bytes()).hexdigest() for f in files})
+    pf.LISTING.update(phone="phone1", folders={"/sdcard/DCIM/Camera": [entry(p) for p in sorted((card / "DCIM" / "Camera").iterdir())]})
+    pf.MOVE.clear()
+    pf.MOVE["state"] = "idle"
+    return card / "DCIM" / "Camera", dest
+
+
+def wait(state):
+    for _ in range(200):
+        if pf.MOVE["state"] == state:
+            return
+        time.sleep(0.02)
+    raise AssertionError("stuck at %s: %s" % (pf.MOVE["state"], pf.status()))
+
+
+def copy(dest):
+    assert pf.start_copy(["/sdcard/DCIM/Camera"], str(dest)) == {"ok": True}
+    wait("done")
+
+
+def test_copy_check_then_delete(fake):
+    camera, dest = fake
+    copy(dest)
+    assert pf.MOVE["verified"] == 2 and len(list(camera.iterdir())) == 2  # copying alone deletes nothing
+    assert "error" in pf.start_delete(1)  # the page showed a different number
+    assert pf.start_delete(2) == {"ok": True}
+    wait("deleted")
+    assert list(camera.iterdir()) == []
+    assert (dest / "DCIM" / "Camera" / "a.jpg").read_bytes() == b"first photo"
+
+
+def test_a_bad_copy_stays_on_the_phone(fake, monkeypatch):
+    camera, dest = fake
+
+    def pull(serial, remote, local):
+        data = (camera / remote.rsplit("/", 1)[1]).read_bytes()
+        with open(local, "wb") as f:  # right size, one byte wrong
+            f.write(b"X" + data[1:] if remote.endswith("a.jpg") else data)
+        return True
+
+    monkeypatch.setattr(pf, "pull", pull)
+    copy(dest)
+    assert pf.MOVE["verified"] == 1 and pf.MOVE["failed_count"] == 1
+    pf.start_delete(1)
+    wait("deleted")
+    assert [p.name for p in camera.iterdir()] == ["a.jpg"]
+
+
+def test_files_changed_after_the_check_are_kept(fake):
+    camera, dest = fake
+    copy(dest)
+    (camera / "a.jpg").write_bytes(b"edited on the phone since")
+    os.remove(dest / "DCIM" / "Camera" / "b.jpg")  # its copy is gone
+    pf.start_delete(2)
+    wait("deleted")
+    assert pf.MOVE["deleted"] == 0 and pf.MOVE["kept"] == 2 and len(list(camera.iterdir())) == 2
+
+
+def test_never_overwrites_and_skips_what_is_already_there(fake):
+    camera, dest = fake
+    (dest / "DCIM" / "Camera").mkdir(parents=True)
+    (dest / "DCIM" / "Camera" / "a.jpg").write_bytes(b"someone else")
+    copy(dest)
+    copy(dest)
+    assert (dest / "DCIM" / "Camera" / "a.jpg").read_bytes() == b"someone else"
+    assert sorted(p.name for p in (dest / "DCIM" / "Camera").iterdir()) == ["a (2).jpg", "a.jpg", "b.jpg"]
+
+
+def test_incomplete_copy_leaves_nothing_behind(fake, monkeypatch):
+    camera, dest = fake
+
+    def pull(serial, remote, local):
+        with open(local, "wb") as f:
+            f.write(b"half")
+        return False
+
+    monkeypatch.setattr(pf, "pull", pull)
+    copy(dest)
+    assert pf.MOVE["verified"] == 0 and list((dest / "DCIM" / "Camera").iterdir()) == []
+    assert "error" in pf.start_delete(0)
+
+
+def test_only_listed_folders_can_be_copied(fake):
+    assert "error" in pf.start_copy(["/sdcard/../etc"], str(fake[1]))
+    assert "error" in pf.start_copy(["/sdcard/DCIM/Camera"], "")
+
+
+def test_names_windows_cannot_use():
+    assert pf.safe_part('a:b?.jpg') == "a_b_.jpg" and pf.safe_part("CON.jpg") == "_CON.jpg" and pf.safe_part("..") == "_"
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("sha256sum"), reason="needs a phone-like shell")
+def test_the_real_phone_scripts(tmp_path, monkeypatch):
+    """Run the very scripts the phone gets, in a local shell."""
+    import subprocess
+
+    root = str(tmp_path / "card")
+    odd = tmp_path / "card" / "My Pictures" / "it's $(odd) ছবি.jpg"
+    odd.parent.mkdir(parents=True)
+    odd.write_bytes(b"data")
+    (tmp_path / "card" / ".thumbnails").mkdir()
+    (tmp_path / "card" / ".thumbnails" / "t.jpg").write_bytes(b"thumb")
+    (tmp_path / "card" / "notes.txt").write_bytes(b"no")
+    monkeypatch.setattr(pf, "ROOT", root)
+    monkeypatch.setattr(pf, "shell", lambda serial, script, timeout=600:
+                        subprocess.run(["sh"], input=script.encode(), capture_output=True).stdout.decode())
+    files = pf.parse_files(pf.shell("x", pf.list_script()))
+    assert [f["path"] for f in files] == [root + "/My Pictures/it's $(odd) ছবি.jpg"]
+    assert pf.phone_hashes("x", files) == {files[0]["path"]: hashlib.sha256(b"data").hexdigest()}
+    assert "D 0" not in pf.shell("x", pf.delete_script([{**files[0], "size": 99}])) and odd.exists()
+    assert "D 0" in pf.shell("x", pf.delete_script(files)) and not odd.exists()

@@ -53,14 +53,17 @@ def install_run():
         INSTALL.update(state="error", error=str(e)[:200])
 
 
+def env():
+    return dict(os.environ, ADB_MDNS_OPENSCREEN="1")  # adb's own Wi-Fi search, so no extra Windows service is needed
+
+
 def _run(args, timeout=30):
     adb = find_adb()
     if not adb:
         raise RuntimeError("The phone tool is not installed yet.")
-    env = dict(os.environ, ADB_MDNS_OPENSCREEN="1")  # adb's own Wi-Fi search, so no extra Windows service is needed
     # Start the background server without pipes: on Windows it would keep them open and the next call would hang.
-    subprocess.run([adb, "start-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, creationflags=NOWIN, env=env)
-    r = subprocess.run([adb] + args, capture_output=True, timeout=timeout, creationflags=NOWIN, env=env)
+    subprocess.run([adb, "start-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, creationflags=NOWIN, env=env())
+    r = subprocess.run([adb] + args, capture_output=True, timeout=timeout, creationflags=NOWIN, env=env())
     return (r.stdout + r.stderr).decode("utf-8", "replace").strip()
 
 

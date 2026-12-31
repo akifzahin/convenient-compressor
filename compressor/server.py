@@ -19,7 +19,7 @@ from .delete import delete_originals
 from .desktop import open_ui
 from .dups import open_path
 from .estimate import QE, quick_est
-from . import copies, insights, phone, playable
+from . import copies, insights, phone, phonefiles, playable
 from .special import special_check
 from .ffmpeg import CODECS, HEIGHTS, FFINST, FF_PRESETS, NOWIN, error_tail, spec_label, spec_suffix, video_spec, encode_ff, ff_encoders, ff_fixable, ff_gpu_ok, ff_set_custom, ff_too_new, ff_version, ffinstall_run, find_ffmpeg
 from .images import MAX_SIDES, _inside, limit_size, find_handbrake, run_ladder, run_ladder_jpeg, scan_all, to_working
@@ -634,6 +634,18 @@ class H(BaseHTTPRequestHandler):
                 return self._json(phone.pair(body.get("address"), body.get("code")))
             if path == "/api/phoneconnect":
                 return self._json(phone.connect(body.get("address")))
+            if path == "/api/phonefolders":
+                return self._json(phonefiles.folders())
+            if path == "/api/phonecopy":
+                return self._json(phonefiles.start_copy(body.get("folders"), body.get("dest")))
+            if path == "/api/phonecopystatus":
+                return self._json(phonefiles.status())
+            if path == "/api/phonecancel":
+                return self._json(phonefiles.cancel())
+            if path == "/api/phonedismiss":
+                return self._json(phonefiles.dismiss())
+            if path == "/api/phonedelete":
+                return self._json(phonefiles.start_delete(body.get("count")))
             if path == "/api/tally":
                 return self._json(db_tally())
             if path == "/api/savings":

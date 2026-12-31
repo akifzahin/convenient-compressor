@@ -1,0 +1,329 @@
+"""Move from Android, steps 2 to 4: list the phone's media, copy it, check every copy, then delete on request.
+
+A file is only ever deleted from the phone after its copy on this PC has the same SHA-256, and only if
+neither side has changed since. The page sends folder names from the listing, never paths to delete."""
+import hashlib
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from . import phone
+from .core import EXTS, LOG, VIDEO_EXTS
+
+ROOT = "/sdcard"
+# more than the app can compress: moving off the phone should not leave photos behind
+MEDIA = EXTS | VIDEO_EXTS | {".heic", ".heif", ".webp", ".gif", ".dng", ".3gp"}
+STALL_AFTER = 120  # seconds without a single new byte before a copy is given up
+LISTING = {"phone": "", "folders": {}}  # phone's own serial number, and folder -> [file]
+MOVE = {"state": "idle"}  # idle, copying, checking, done, deleting, deleted
+CANCEL = threading.Event()
+LOCK = threading.Lock()
+RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
+
+
+class PhoneError(RuntimeError):
+    pass
+
+
+def shell(serial, script, timeout=600):
+    """Run a script on the phone. It goes in through stdin, so long lists and odd names are no problem."""
+    try:
+        r = subprocess.run([phone.find_adb(), "-s", serial, "shell", "sh"], input=script.encode("utf-8"), capture_output=True,
+                           timeout=timeout, creationflags=phone.NOWIN, env=phone.env())
+    except subprocess.TimeoutExpired:
+        raise PhoneError("The phone stopped answering.") from None
+    text = r.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+    if r.returncode and not text:
+        raise PhoneError(r.stderr.decode("utf-8", "replace").strip()[:200] or "Lost the connection to the phone.")
+    return text
+
+
+def current_phone(wanted=""):
+    """(serial adb uses now, the phone's own serial number). With `wanted`, only that same phone will do."""
+    for d in phone.parse_devices(phone._run(["devices", "-l"])):
+        if d["state"] != "device":
+            continue
+        own = shell(d["serial"], "getprop ro.serialno\n", 30).strip() or d["serial"]
+        if not wanted or own == wanted:
+            return d["serial"], own
+    raise PhoneError("The phone is not connected. Connect the same phone again." if wanted else "The phone is not connected.")
+
+
+def list_script():
+    names = " -o ".join("-iname '*%s'" % e for e in sorted(MEDIA))
+    root = shlex.quote(ROOT + "/")
+    hidden = " ".join("! -path %s" % shlex.quote(ROOT + p) for p in ("/*/.*", "/.*", "/Android/data/*", "/Android/obb/*"))
+    # "//" cannot be part of a file name, so it marks the end of each entry safely.
+    return "find %s -type f \\( %s \\) %s -exec stat -c '%%s %%Y %%n//' {} + 2>/dev/null\necho\n" % (root, names, hidden)
+
+
+def parse_files(text):
+    out = []
+    for entry in text.split("//\n"):
+        m = re.fullmatch(r"(\d+) (\d+) (.+)", entry.lstrip("\n"), re.S)
+        if not m:
+            continue
+        path = re.sub("/{2,}", "/", m.group(3))
+        if path.startswith(ROOT + "/") and not any(c in path for c in "\r\n"):
+            out.append({"path": path, "size": int(m.group(1)), "mtime": int(m.group(2))})
+    return out
+
+
+def folders():
+    """Every folder on the phone holding photos or videos, biggest first."""
+    if MOVE["state"] in ("copying", "checking", "deleting"):
+        return {"error": "A move is already running."}
+    try:
+        serial, own = current_phone()
+        found = parse_files(shell(serial, list_script()))
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+        return {"error": str(e)[:200]}
+    groups = {}
+    for f in found:
+        groups.setdefault(f["path"].rsplit("/", 1)[0], []).append(f)
+    LISTING.update(phone=own, folders=groups)
+    phone.say("found %d photos and videos in %d folders" % (len(found), len(groups)))
+    rows = [{"path": p, "name": p[len(ROOT) + 1:] or "Phone storage", "files": len(v), "bytes": sum(f["size"] for f in v)}
+            for p, v in groups.items()]
+    return {"folders": sorted(rows, key=lambda r: -r["bytes"])}
+
+
+def safe_part(name):
+    """A phone file name as Windows will accept it."""
+    name = re.sub(r'[<>:"\\|?*\x00-\x1f]', "_", name).rstrip(" .") or "_"
+    return "_" + name if RESERVED.fullmatch(name) else name
+
+
+def local_path(dest, remote):
+    return os.path.join(dest, *[safe_part(p) for p in remote[len(ROOT) + 1:].split("/")])
+
+
+def pc_hash(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            if CANCEL.is_set():
+                return ""
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def phone_hashes(serial, files):
+    """path -> SHA-256 as the phone sees it. A file that can't be read is left out."""
+    script = "".join("sha256sum %s 2>/dev/null\n" % shlex.quote(f["path"]) for f in files)
+    out = shell(serial, script + "echo\n", 120 + sum(f["size"] for f in files) // (10 * 1024 * 1024))
+    wanted = {f["path"] for f in files}
+    found = (re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", line) for line in out.split("\n"))
+    return {m.group(2): m.group(1) for m in found if m and m.group(2) in wanted}
+
+
+def pull(serial, remote, local):
+    """Copy one file from the phone. Stops on Cancel, or when nothing has arrived for a while."""
+    p = subprocess.Popen([phone.find_adb(), "-s", serial, "pull", "-a", remote, local], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, creationflags=phone.NOWIN, env=phone.env())
+    last, since = -1, time.time()
+    while p.poll() is None:
+        size = os.path.getsize(local) if os.path.exists(local) else 0
+        MOVE["current"] = size
+        if size != last:
+            last, since = size, time.time()
+        if CANCEL.is_set() or time.time() - since > STALL_AFTER:
+            p.kill()
+            p.wait()
+            break
+        time.sleep(0.2)
+    return p.returncode == 0
+
+
+def free_name(serial, item, target):
+    """Where to put this file without overwriting anything. Returns (path, already there)."""
+    stem, ext = os.path.splitext(target)
+    n, path, theirs = 1, target, None
+    while os.path.exists(path):
+        if os.path.isfile(path) and os.path.getsize(path) == item["size"]:
+            theirs = theirs or phone_hashes(serial, [item]).get(item["path"])
+            if theirs and pc_hash(path) == theirs:
+                return path, True
+        n += 1
+        path = "%s (%d)%s" % (stem, n, ext)
+    return path, False
+
+
+def copy_one(serial, item, dest):
+    target = local_path(dest, item["path"])
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    target, there = free_name(serial, item, target)
+    if not there:
+        part = target + ".part"
+        try:
+            if not pull(serial, item["path"], part) or os.path.getsize(part) != item["size"]:
+                raise PhoneError("did not copy completely")
+            os.rename(part, target)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+    item["local"] = target
+
+
+def batches(files, count=20, size=2 * 1024 ** 3):
+    group, total = [], 0
+    for f in files:
+        if group and (len(group) >= count or total + f["size"] > size):
+            yield group
+            group, total = [], 0
+        group.append(f)
+        total += f["size"]
+    if group:
+        yield group
+
+
+def check(serial, files):
+    """Compare every copy with the phone's file, reading the phone and the PC at the same time."""
+    for group in batches(files):
+        if CANCEL.is_set():
+            return
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            theirs = ex.submit(phone_hashes, serial, group)
+            mine = ex.submit(lambda g: [pc_hash(f["local"]) for f in g], group)
+            theirs, mine = theirs.result(), mine.result()
+        for f, ours in zip(group, mine):
+            if ours and theirs.get(f["path"]) == ours:
+                st = os.stat(f["local"])
+                f["checked"] = (st.st_size, st.st_mtime_ns)
+                MOVE["verified"] += 1
+                MOVE["verified_bytes"] += f["size"]
+            elif not CANCEL.is_set():
+                fail(f, "the copy does not match, so it stays on your phone")
+            MOVE["checked_bytes"] += f["size"]
+
+
+def fail(item, why):
+    name = item["path"][len(ROOT) + 1:]
+    LOG.warning("phone: %s: %s", name, why)
+    MOVE["failed_count"] += 1
+    if len(MOVE["failed"]) < 20:
+        MOVE["failed"].append({"name": name, "why": why})
+
+
+def run_copy(files, dest):
+    copied = []
+    try:
+        serial, _ = current_phone(LISTING["phone"])
+        for f in files:
+            if CANCEL.is_set():
+                break
+            try:
+                copy_one(serial, f, dest)
+                copied.append(f)
+            except (OSError, RuntimeError) as e:
+                if CANCEL.is_set():
+                    break
+                fail(f, str(e)[:160])
+                current_phone(LISTING["phone"])  # a lost connection ends the whole run instead of failing every file
+            MOVE["current"] = 0
+            MOVE["files_done"] += 1
+            MOVE["bytes_done"] += f["size"]
+        if copied and not CANCEL.is_set():
+            MOVE["state"] = "checking"
+            MOVE["check_total"] = sum(f["size"] for f in copied)
+            check(serial, copied)
+    except Exception as e:  # noqa
+        LOG.exception("phone copy stopped")
+        MOVE["error"] = str(e)[:200]
+    MOVE["cancelled"] = CANCEL.is_set()
+    MOVE["state"] = "done"
+    phone.say("copied %d, checked %d, failed %d" % (len(copied), MOVE["verified"], MOVE["failed_count"]))
+
+
+def start_copy(names, dest):
+    dest = os.path.abspath(str(dest or "")) if dest else ""
+    if not dest or not os.path.isdir(dest):
+        return {"error": "Choose a folder on this PC."}
+    with LOCK:
+        if MOVE["state"] in ("copying", "checking", "deleting"):
+            return {"error": "A move is already running."}
+        files = [dict(f) for n in names or [] for f in LISTING["folders"].get(n, [])]
+        if not files:
+            return {"error": "Tick at least one folder."}
+        total = sum(f["size"] for f in files)
+        if shutil.disk_usage(dest).free < total:
+            return {"error": "Not enough free space in that folder."}
+        CANCEL.clear()
+        MOVE.clear()
+        MOVE.update(state="copying", dest=dest, files=files, files_done=0, files_total=len(files), bytes_done=0, bytes_total=total,
+                    current=0, checked_bytes=0, check_total=0, verified=0, verified_bytes=0, failed=[], failed_count=0,
+                    error="", cancelled=False, deleted=0, deleted_bytes=0, kept=0)
+    threading.Thread(target=run_copy, args=(files, dest), daemon=True).start()
+    return {"ok": True}
+
+
+def status():
+    out = {k: v for k, v in MOVE.items() if k not in ("files", "current")}
+    if "bytes_done" in out:
+        out["bytes_done"] += MOVE.get("current", 0)
+    return out
+
+
+def cancel():
+    CANCEL.set()
+    return {"ok": True}
+
+
+def dismiss():
+    """Forget a finished move."""
+    with LOCK:
+        if MOVE["state"] in ("done", "deleted"):
+            MOVE.clear()
+            MOVE["state"] = "idle"
+    return {"ok": True}
+
+
+def delete_script(files):
+    """Delete each file only if its size and time are still what they were when it was checked."""
+    return "".join(
+        '[ "$(stat -c \'%%s %%Y\' %(p)s 2>/dev/null)" = "%(s)d %(m)d" ] && rm -f %(p)s && [ ! -e %(p)s ] && echo "D %(i)d"\n'
+        % {"p": shlex.quote(f["path"]), "s": f["size"], "m": f["mtime"], "i": i}
+        for i, f in enumerate(files)) + "echo\n"
+
+
+def copy_intact(f):
+    try:
+        st = os.stat(f["local"])
+    except OSError:
+        return False
+    return (st.st_size, st.st_mtime_ns) == f["checked"]
+
+
+def run_delete(files):
+    try:
+        serial, _ = current_phone(LISTING["phone"])
+        for group in batches(files, count=50, size=float("inf")):
+            safe = [f for f in group if copy_intact(f)]
+            gone = {int(m) for m in re.findall(r"^D (\d+)$", shell(serial, delete_script(safe)), re.M)}
+            MOVE["deleted"] += len(gone)
+            MOVE["deleted_bytes"] += sum(safe[i]["size"] for i in gone)
+            MOVE["kept"] += len(group) - len(gone)
+    except Exception as e:  # noqa
+        LOG.exception("phone delete stopped")
+        MOVE["error"] = str(e)[:200]
+    MOVE["state"] = "deleted"
+    LISTING.update(folders={})
+    phone.say("deleted %d files from the phone, kept %d" % (MOVE["deleted"], MOVE["kept"]))
+
+
+def start_delete(count):
+    """`count` is the number the page showed the user; anything else means the page is out of date."""
+    with LOCK:
+        if MOVE["state"] != "done":
+            return {"error": "Copy and check the files first."}
+        files = [f for f in MOVE["files"] if "checked" in f]
+        if not files or count != len(files):
+            return {"error": "Nothing was deleted. Check the number of files and try again."}
+        MOVE.update(state="deleting", error="")
+    threading.Thread(target=run_delete, args=(files,), daemon=True).start()
+    return {"ok": True}
