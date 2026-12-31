@@ -32,6 +32,8 @@ export interface Move {
   failed_count: number
   error: string
   cancelled: boolean
+  interrupted?: boolean
+  unfinished?: number
   deleted: number
   deleted_bytes: number
   kept: number
@@ -331,7 +333,14 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
           {move.error || msg}
         </p>
       )}
-      {move.cancelled && <p className="text-sm text-muted-foreground">Cancelled. Copying again skips what is already there.</p>}
+      {(move.cancelled || move.interrupted) && (
+        <p className="text-sm text-muted-foreground">{move.interrupted ? "The last copy was interrupted." : "Cancelled."}</p>
+      )}
+      {!deleted && !!move.unfinished && (
+        <Button className="w-full" onClick={() => void call("/api/phoneresume")}>
+          Resume ({count(move.unfinished)} left)
+        </Button>
+      )}
       {deleted && move.kept > 0 && (
         <p className="flex items-center justify-center gap-2 text-sm">
           <TriangleAlert className="size-4" /> {count(move.kept)} kept on your phone because something changed.

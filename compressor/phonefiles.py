@@ -3,6 +3,7 @@
 A file is only ever deleted from the phone after its copy on this PC has the same SHA-256, and only if
 neither side has changed since. The page sends folder names from the listing, never paths to delete."""
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -14,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import core, phone, thumbs
-from .core import EXTS, LOG, VIDEO_EXTS
+from .core import DATA_DIR, EXTS, LOG, VIDEO_EXTS
 
 ROOT = "/sdcard"
 # more than the app can compress: moving off the phone should not leave photos behind
@@ -34,6 +35,42 @@ RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
 
 class PhoneError(RuntimeError):
     pass
+
+
+# The move is written down as it goes, so a power cut or a restart can carry on where it stopped.
+SAVE = os.path.join(DATA_DIR, "phone_move.json")
+SAVED = [0.0]  # when it was last written
+
+
+def save(now=False):
+    if not now and time.time() - SAVED[0] < 5:
+        return
+    SAVED[0] = time.time()
+    try:
+        with open(SAVE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in MOVE.items() if k != "current"}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(SAVE + ".tmp", SAVE)  # the old notes stay whole until the new ones are
+    except OSError as e:
+        LOG.warning("phone: could not save the move: %s", e)
+
+
+def load():
+    """Bring back a move from before the app was closed. Anything that was running counts as interrupted."""
+    try:
+        with open(SAVE, encoding="utf-8") as f:
+            data = json.load(f)
+        for item in data["files"]:
+            if "checked" in item:
+                item["checked"] = tuple(item["checked"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    data["interrupted"] = data["state"] in ("copying", "checking", "deleting")
+    if data["interrupted"]:
+        data["state"] = "done"
+    MOVE.clear()
+    MOVE.update(data)
 
 
 def shell(serial, script, timeout=600):
@@ -271,6 +308,8 @@ def free_name(serial, item, target):
         if os.path.isfile(path) and os.path.getsize(path) == item["size"]:
             theirs = theirs or phone_hashes(serial, [item]).get(item["path"])
             if theirs and pc_hash(path) == theirs:
+                st = os.stat(path)
+                item["checked"] = (st.st_size, st.st_mtime_ns)  # already compared, no need to read it all again
                 return path, True
         n += 1
         path = "%s (%d)%s" % (stem, n, ext)
@@ -286,6 +325,8 @@ def copy_one(serial, item, dest):
         try:
             if not pull(serial, item["path"], part) or os.path.getsize(part) != item["size"]:
                 raise PhoneError("did not copy completely")
+            with open(part, "rb+") as written:
+                os.fsync(written.fileno())  # really on the disk, so a power cut cannot damage a file marked as checked
             os.rename(part, target)
         finally:
             if os.path.exists(part):
@@ -307,7 +348,7 @@ def batches(files, count=20, size=2 * 1024 ** 3):
 
 def check(serial, files):
     """Compare every copy with the phone's file, reading the phone and the PC at the same time."""
-    for group in batches(files):
+    for group in batches([f for f in files if "checked" not in f]):
         if CANCEL.is_set():
             return
         with ThreadPoolExecutor(max_workers=2) as ex:
@@ -321,8 +362,10 @@ def check(serial, files):
                 MOVE["verified"] += 1
                 MOVE["verified_bytes"] += f["size"]
             elif not CANCEL.is_set():
+                f.pop("local")  # copy it again next time
                 fail(f, "the copy does not match, so it stays on your phone")
             MOVE["checked_bytes"] += f["size"]
+        save()
 
 
 def fail(item, why):
@@ -333,34 +376,74 @@ def fail(item, why):
         MOVE["failed"].append({"name": name, "why": why})
 
 
+def have_copy(f):
+    """Copied earlier and still there, so only the check is left (or nothing, if it was checked too)."""
+    if "checked" in f:
+        if copy_intact(f):
+            return True
+        del f["checked"]
+        f.pop("local", None)
+    local = f.get("local")
+    return bool(local) and os.path.isfile(local) and os.path.getsize(local) == f["size"]
+
+
 def run_copy(files, dest):
     copied = []
     try:
-        serial, _ = current_phone(LISTING["phone"])
+        serial, _ = current_phone(MOVE["phone"])
         for f in files:
             if CANCEL.is_set():
                 break
             try:
-                copy_one(serial, f, dest)
+                if not have_copy(f):
+                    copy_one(serial, f, dest)
                 copied.append(f)
+                if "checked" in f:
+                    MOVE["verified"] += 1
+                    MOVE["verified_bytes"] += f["size"]
             except (OSError, RuntimeError) as e:
                 if CANCEL.is_set():
                     break
                 fail(f, str(e)[:160])
-                current_phone(LISTING["phone"])  # a lost connection ends the whole run instead of failing every file
+                current_phone(MOVE["phone"])  # a lost connection ends the whole run instead of failing every file
             MOVE["current"] = 0
             MOVE["files_done"] += 1
             MOVE["bytes_done"] += f["size"]
+            save()
         if copied and not CANCEL.is_set():
             MOVE["state"] = "checking"
-            MOVE["check_total"] = sum(f["size"] for f in copied)
+            MOVE["check_total"] = sum(f["size"] for f in copied if "checked" not in f)
+            save(True)
             check(serial, copied)
     except Exception as e:  # noqa
         LOG.exception("phone copy stopped")
         MOVE["error"] = str(e)[:200]
     MOVE["cancelled"] = CANCEL.is_set()
     MOVE["state"] = "done"
+    save(True)
     phone.say("copied %d, checked %d, failed %d" % (len(copied), MOVE["verified"], MOVE["failed_count"]))
+
+
+def begin(files, dest, own):
+    """Set the counters for a copy and start it. LOCK is held by the caller."""
+    CANCEL.clear()
+    MOVE.clear()
+    MOVE.update(state="copying", phone=own, dest=dest, files=files, files_done=0, files_total=len(files), bytes_done=0,
+                bytes_total=sum(f["size"] for f in files), current=0, checked_bytes=0, check_total=0, verified=0, verified_bytes=0,
+                failed=[], failed_count=0, error="", cancelled=False, interrupted=False, deleted=0, deleted_bytes=0, kept=0)
+    save(True)
+    threading.Thread(target=run_copy, args=(files, dest), daemon=True).start()
+
+
+def resume():
+    """Carry on with the saved move: nothing that is already checked is read again."""
+    with LOCK:
+        if MOVE["state"] != "done":
+            return {"error": "There is nothing to resume."}
+        if not os.path.isdir(MOVE["dest"]):
+            return {"error": "The folder on this PC is missing: " + MOVE["dest"]}
+        begin(MOVE["files"], MOVE["dest"], MOVE["phone"])
+    return {"ok": True}
 
 
 def start_copy(names, dest):
@@ -376,12 +459,7 @@ def start_copy(names, dest):
         total = sum(f["size"] for f in files)
         if shutil.disk_usage(dest).free < total:
             return {"error": "Not enough free space in that folder."}
-        CANCEL.clear()
-        MOVE.clear()
-        MOVE.update(state="copying", dest=dest, files=files, files_done=0, files_total=len(files), bytes_done=0, bytes_total=total,
-                    current=0, checked_bytes=0, check_total=0, verified=0, verified_bytes=0, failed=[], failed_count=0,
-                    error="", cancelled=False, deleted=0, deleted_bytes=0, kept=0)
-    threading.Thread(target=run_copy, args=(files, dest), daemon=True).start()
+        begin(files, dest, LISTING["phone"])
     return {"ok": True}
 
 
@@ -409,6 +487,8 @@ def copied(limit=500):
 
 def status():
     out = {k: v for k, v in MOVE.items() if k not in ("files", "current")}
+    if MOVE["state"] == "done":
+        out["unfinished"] = sum("checked" not in f for f in MOVE["files"])
     if "bytes_done" in out:
         out["bytes_done"] += MOVE.get("current", 0)
     return out
@@ -425,6 +505,8 @@ def dismiss():
         if MOVE["state"] in ("done", "deleted"):
             MOVE.clear()
             MOVE["state"] = "idle"
+            if os.path.exists(SAVE):
+                os.remove(SAVE)
     return {"ok": True}
 
 
@@ -446,19 +528,23 @@ def copy_intact(f):
 
 def run_delete(files):
     try:
-        serial, _ = current_phone(LISTING["phone"])
+        serial, _ = current_phone(MOVE["phone"])
         for group in batches(files, count=50, size=float("inf")):
             safe = [f for f in group if copy_intact(f)]
             gone = {int(m) for m in re.findall(r"^D (\d+)$", shell(serial, delete_script(safe)), re.M)}
             MOVE["deleted"] += len(gone)
             MOVE["deleted_bytes"] += sum(safe[i]["size"] for i in gone)
             MOVE["kept"] += len(group) - len(gone)
+            for i in gone:
+                safe[i]["gone"] = True
+            save(True)
     except Exception as e:  # noqa
         LOG.exception("phone delete stopped")
         MOVE["error"] = str(e)[:200]
     MOVE["state"] = "deleted"
     LISTING.update(folders={})
     SCAN["state"] = "idle"  # what is on the phone has changed, so search again next time
+    save(True)
     phone.say("deleted %d files from the phone, kept %d" % (MOVE["deleted"], MOVE["kept"]))
 
 
@@ -467,9 +553,13 @@ def start_delete(count):
     with LOCK:
         if MOVE["state"] != "done":
             return {"error": "Copy and check the files first."}
-        files = [f for f in MOVE["files"] if "checked" in f]
+        files = [f for f in MOVE["files"] if "checked" in f and "gone" not in f]
         if not files or count != len(files):
             return {"error": "Nothing was deleted. Check the number of files and try again."}
-        MOVE.update(state="deleting", error="")
+        MOVE.update(state="deleting", error="", deleted=0, deleted_bytes=0, kept=0)
+        save(True)
     threading.Thread(target=run_delete, args=(files,), daemon=True).start()
     return {"ok": True}
+
+
+load()

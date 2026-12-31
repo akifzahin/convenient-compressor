@@ -49,6 +49,7 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(pf, "phone_hashes",
                         lambda serial, files: {f["path"]: hashlib.sha256(real(f["path"]).read_bytes()).hexdigest() for f in files})
     pf.LISTING.update(phone="phone1", folders={"/sdcard/DCIM/Camera": [entry(p) for p in sorted((card / "DCIM" / "Camera").iterdir())]})
+    monkeypatch.setattr(pf, "SAVE", str(tmp_path / "move.json"))
     pf.MOVE.clear()
     pf.MOVE["state"] = "idle"
     pf.SCAN.clear()
@@ -189,6 +190,47 @@ def test_a_folder_cover_comes_from_its_newest_photo(fake, monkeypatch):
     assert pf.cover("/sdcard/elsewhere") == {"src": ""}
     big = {"path": "/sdcard/v.mp4", "size": 10**9, "mtime": 1}
     assert pf.cover_file([big]) is None  # a huge video is not fetched just for a picture
+
+
+def test_resume_after_a_power_cut(fake, monkeypatch):
+    camera, dest = fake
+    real_pull, real_hashes = pf.pull, pf.phone_hashes
+
+    def pull(serial, remote, local):
+        if remote.endswith("b.jpg"):
+            raise SystemExit  # the lights go out in the middle of the second file
+        return real_pull(serial, remote, local)
+
+    monkeypatch.setattr(pf, "pull", pull)
+    pf.MOVE.update(state="copying", phone="phone1", dest=str(dest), files=[dict(f) for f in pf.LISTING["folders"]["/sdcard/DCIM/Camera"]],
+                   files_done=0, bytes_done=0, verified=0, verified_bytes=0, failed=[], failed_count=0)
+    with pytest.raises(SystemExit):
+        pf.copy_one("serial", pf.MOVE["files"][0], str(dest))
+        pf.save(True)
+        pf.copy_one("serial", pf.MOVE["files"][1], str(dest))
+    pf.MOVE.clear()  # the PC is off
+    pf.LISTING.update(phone="", folders={})
+    pf.load()
+    assert pf.status()["interrupted"] and pf.status()["unfinished"] == 2
+
+    pulled, hashed = [], []
+    monkeypatch.setattr(pf, "pull", lambda s, remote, local: pulled.append(remote) or real_pull(s, remote, local))
+    monkeypatch.setattr(pf, "phone_hashes", lambda s, files: hashed.extend(f["path"] for f in files) or real_hashes(s, files))
+    assert pf.resume() == {"ok": True}
+    wait("done")
+    assert pulled == ["/sdcard/DCIM/Camera/b.jpg"]  # the first file is not copied again
+    assert sorted(hashed) == ["/sdcard/DCIM/Camera/a.jpg", "/sdcard/DCIM/Camera/b.jpg"]  # and each is checked once
+    assert pf.status()["unfinished"] == 0 and pf.MOVE["verified"] == 2
+
+
+def test_files_already_on_the_pc_are_checked_only_once(fake, monkeypatch):
+    camera, dest = fake
+    copy(dest)
+    pf.dismiss()
+    hashed, real_hashes = [], pf.phone_hashes
+    monkeypatch.setattr(pf, "phone_hashes", lambda s, files: hashed.extend(f["path"] for f in files) or real_hashes(s, files))
+    copy(dest)
+    assert len(hashed) == 2 and pf.MOVE["verified"] == 2
 
 
 def test_names_windows_cannot_use():

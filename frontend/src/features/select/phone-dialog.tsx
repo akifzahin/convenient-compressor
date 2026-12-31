@@ -64,7 +64,9 @@ export function PhoneDialog({ onClose, onCompress }: { onClose: () => void; onCo
 
   const phone = status?.devices.find((d) => d.state === "device")
   const moving = !!move && move.state !== "idle"
-  const waiting = !!status?.adb && !phone && !moving
+  const working = !!move && ["copying", "checking", "deleting"].includes(move.state)
+  // A saved move can be resumed only with the phone connected, so the QR code stays on offer beside it.
+  const waiting = !!status?.adb && !phone && !working
   const problem = waiting && (status.failed || status.error || slow)
 
   const refresh = useCallback(async () => {
