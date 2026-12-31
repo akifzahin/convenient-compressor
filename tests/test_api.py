@@ -77,7 +77,7 @@ def test_scan_both_kinds_in_one_pass(api, tmp_path):
     deep.mkdir(parents=True)
     (deep / "clip.mp4").write_bytes(b"x" * 10)
     (deep / "shot.png").write_bytes(b"y" * 5)
-    (deep / "shot_small.jpg").write_bytes(b"z")  # our own output, skipped
+    (deep / "shot_ccsmall.jpg").write_bytes(b"z")  # our own output, skipped
     (deep / "notes.txt").write_text("hi")
     r = api("/api/scan", {"kind": "both", "folders": [str(tmp_path)], "recursive": True})
     kinds = sorted(i["kind"] for i in r["items"])

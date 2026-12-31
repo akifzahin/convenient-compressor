@@ -39,7 +39,7 @@ def video_spec(raw):
 
 
 def spec_suffix(spec):
-    return ("_%dp" % spec["h"] if spec["h"] else "_full") + ("_hq" if spec["crf"] <= 23 else "")
+    return ("_cc%dp" % spec["h"] if spec["h"] else "_ccfull") + ("_hq" if spec["crf"] <= 23 else "")
 
 
 def spec_label(spec):

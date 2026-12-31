@@ -11,12 +11,12 @@ import time
 from collections import namedtuple
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from . import skiptest
-from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
+from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OLD_SUFFIX_RE, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
 from .insights import video_info, video_saving
-from .state import already_done, db_put
+from .state import db_outputs, already_done, db_put
 
 
 def _scan_workers():
@@ -104,10 +104,9 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, 
         name = os.path.basename(path)
         stem, ext = os.path.splitext(name)
         low = stem.lower()
-        if kind == "video" and OUT_SUFFIX_RE.search(low):
+        photo_copy = ext.lower() in (".jpg", ".jpeg")  # the only kind of photo name we add a mark to
+        if (kind == "video" or photo_copy) and (OUT_SUFFIX_RE.search(low) or old_copy(kind, path, stem, ext)):
             return  # our own output
-        if kind == "image" and ext.lower() in (".jpg", ".jpeg") and re.search(r"_small(_\d+)?$", low):
-            return  # our own JPEG output
         key = os.path.normcase(os.path.abspath(path))
         if key in seen:
             return
@@ -116,6 +115,18 @@ def scan_all(folders, recursive, kinds=("image", "video"), files=(), prog=None, 
         if prog is not None:
             prog["images" if kind == "image" else "videos"] += 1
             prog["bytes"] += st.st_size
+
+    made = db_outputs()
+
+    def old_copy(kind, path, stem, ext):
+        """Named the old way: ours only if the history says so, or its original is right next to it."""
+        m = OLD_SUFFIX_RE.search(stem.lower())
+        if not m or (m.group(1) == "small") != (kind == "image"):
+            return False
+        if os.path.normcase(os.path.abspath(path)) in made:
+            return True
+        first = os.path.join(os.path.dirname(path), stem[:m.start()])
+        return any(os.path.isfile(first + x) for e in wanted[kind] for x in (e, e.upper()) if first + x != path)
 
     def kind_of(name):
         if name.startswith("."):
@@ -394,7 +405,7 @@ def process(item, preset):
             item["status"] = "cancelled"
             return
         jpeg = OPT.get("imgfmt") == "jpeg"
-        sfx, oext = ("_small", ".jpg") if jpeg else ("", ".webp")
+        sfx, oext = ("_ccsmall", ".jpg") if jpeg else ("", ".webp")
         prev = already_done(item, sfx, oext, image_label(preset), out_folder(path) if JOB["outdir"] else "")
         if prev:
             item.update(prev)

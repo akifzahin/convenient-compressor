@@ -176,6 +176,27 @@ def find_output(src, st, outdir, suffix, ext, content=False):
     """Look for an output of an earlier run, even one made before this version existed: same name (or name_2,
     name_3 ...), smaller, same 'date modified'. Images must also have the same dimensions; with content=True (or when
     the date doesn't match) a tiny-thumbnail comparison makes sure it really is the same picture."""
+    found = _find_output(src, st, outdir, suffix, ext, content)
+    if not found and suffix.startswith("_cc"):  # made before copies were marked "_cc"
+        found = _find_output(src, st, outdir, "_" + suffix[3:], ext, content)
+    return found
+
+
+def db_outputs():
+    """Every file the history says this app made."""
+    con = db()
+    if con is None:
+        return set()
+    try:
+        with DB_LOCK:
+            rows = con.execute("SELECT out FROM files WHERE out != ''").fetchall()
+    except Exception as e:  # noqa
+        LOG.warning("db read failed: %s", e)
+        return set()
+    return {os.path.normcase(os.path.abspath(r[0])) for r in rows}
+
+
+def _find_output(src, st, outdir, suffix, ext, content=False):
     folder = outdir or os.path.dirname(src)
     stem = os.path.splitext(os.path.basename(src))[0] + suffix
     is_img = ext in (".webp", ".jpg")

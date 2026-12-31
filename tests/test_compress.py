@@ -20,7 +20,7 @@ def test_jpeg_output_named_small_jpg(api, wait_idle, photos):
     s = start_and_wait(api, wait_idle, _ids(api, "image", photos), {"imgfmt": "jpeg"})
     res = {x["name"]: x for x in s["results"]}
     for n in range(3):
-        assert os.path.basename(res["p%d.png" % n]["new_path"]) == "p%d_small.jpg" % n
+        assert os.path.basename(res["p%d.png" % n]["new_path"]) == "p%d_ccsmall.jpg" % n
 
 
 def test_alpha_png_is_skipped_for_jpeg(api, wait_idle, photos):
@@ -53,7 +53,7 @@ def test_video_h264_suffix(api, wait_idle, video_dir):
     r = {x["name"]: x for x in s["results"]}["v.mp4"]
     assert r["status"] in ("ok", "kept")
     if r["status"] == "ok":
-        assert r["new_path"].endswith("_480p_h264.mp4")
+        assert r["new_path"].endswith("_cc480p_h264.mp4")
 
 
 def test_video_rescan_ignores_output(api, wait_idle, video_dir):
@@ -72,7 +72,7 @@ def test_video_spec_and_photo_size_name_and_resize(api, wait_idle, video_dir):
                        video={"h": 480, "fps": 30, "crf": 28, "audio": "small"})
     r = s["results"][0]
     assert r["status"] == "ok", r
-    assert r["new_path"].endswith("_480p_h264.mp4")
+    assert r["new_path"].endswith("_cc480p_h264.mp4")
 
 
 def test_originals_are_removed_only_when_asked(api, wait_idle, photos):
@@ -140,6 +140,6 @@ def test_output_folder_gets_every_file_in_the_same_subfolders(api, wait_idle, ph
         ids = _ids(api, "image", photos)
         s = start_and_wait(api, wait_idle, ids, {"imgfmt": "jpeg", "copy_rest": True}, outdir=out, roots=[photos])
     got = sorted(os.path.relpath(os.path.join(d, f), out).replace("\\", "/") for d, _, fs in os.walk(out) for f in fs)
-    assert got == ["alpha.png", "p0_small.jpg", "p1_small.jpg", "trip/p2_small.jpg"]
+    assert got == ["alpha.png", "p0_ccsmall.jpg", "p1_ccsmall.jpg", "trip/p2_ccsmall.jpg"]
     assert os.path.isfile(os.path.join(photos, "alpha.png"))  # originals stay where they were
     assert {r["name"]: r for r in s["results"]}["alpha.png"]["copied"]

@@ -12,9 +12,10 @@ def test_fmt_bytes():
 
 
 def test_output_suffix_regex_recognises_our_own_files():
-    for stem in ("clip_480p", "clip_1080p_gpu", "clip_480p_h264", "clip_480p_slow_h264_2", "clip_4k_hevc"):
+    for stem in ("clip_cc480p", "clip_cc1080p_gpu", "clip_cc480p_h264", "clip_cc480p_slow_h264_2", "clip_cc4k_hevc", "shot_ccsmall"):
         assert S.OUT_SUFFIX_RE.search(stem), stem
-    assert not S.OUT_SUFFIX_RE.search("holiday_video")
+    for stem in ("holiday_video", "vid_720p", "movie_1080p", "shot_small"):
+        assert not S.OUT_SUFFIX_RE.search(stem), stem
 
 
 def test_defaults_are_sane():
@@ -139,3 +140,12 @@ def test_start_downloads_for_the_card_only_once(monkeypatch, tmp_path):
     (tmp_path / "ffmpeg").mkdir()
     (tmp_path / "ffmpeg" / "card_checked").write_text("ok")
     assert not ffmpeg.ff_fixable()
+
+
+def test_downloads_named_like_copies_are_still_found(tmp_path):
+    from compressor.images import scan_all
+    for name in ("vid_720p.mp4", "clip.mp4", "clip_720p.mp4", "mine_cc720p.mp4", "shot_small.jpg", "p.png", "p_small.jpg"):
+        (tmp_path / name).write_bytes(b"x")
+    found = scan_all([str(tmp_path)], True)
+    assert [os.path.basename(p) for p, _, _ in found["video"]] == ["clip.mp4", "vid_720p.mp4"]
+    assert [os.path.basename(p) for p, _, _ in found["image"]] == ["p.png", "shot_small.jpg"]

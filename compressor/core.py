@@ -100,12 +100,15 @@ if HEIC_OK:
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mts", ".m2ts", ".flv"}
 # key -> (official HandBrake preset name, output suffix, short label)
 VIDEO_PRESETS = {
-    "gameplay": ("Very Fast 480p30", "_480p", "480p30"),
-    "balanced": ("Fast 1080p30", "_1080p", "1080p30"),
-    "high": ("HQ 1080p30 Surround", "_1080p_hq", "HQ 1080p30"),
-    "keep4k": ("Fast 2160p60 4K HEVC", "_4k_hevc", "4K HEVC"),
+    "gameplay": ("Very Fast 480p30", "_cc480p", "480p30"),
+    "balanced": ("Fast 1080p30", "_cc1080p", "1080p30"),
+    "high": ("HQ 1080p30 Surround", "_cc1080p_hq", "HQ 1080p30"),
+    "keep4k": ("Fast 2160p60 4K HEVC", "_cc4k_hevc", "4K HEVC"),
 }
-OUT_SUFFIX_RE = re.compile(r"_(480p|720p|1080p|1440p|2160p|full|4k_hevc|hb)(_hq)?(_gpu|_slow)?(_h264|_av1)?(_\d+)?$")
+# Our copies carry "_cc", so a download that merely ends in "_720p" is not taken for one.
+OUT_SUFFIX_RE = re.compile(r"_cc(\d{3,4}p|full|4k_hevc|hb|small)(_hq)?(_gpu|_slow)?(_h264|_av1)?(_\d+)?$")
+# Copies made before the mark. The name alone proves nothing, so more is needed to skip one.
+OLD_SUFFIX_RE = re.compile(r"_(small|(480p|720p|1080p|1440p|2160p|full|4k_hevc|hb)(_hq)?(_gpu|_slow)?(_h264|_av1)?)(_\d+)?$")
 ENC_METHOD = [5]  # WebP encoder effort for real runs (0 fastest .. 6 smallest)
 GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}  # NVENC quality fallback values
 # choices from the Options box (set by /api/start for each run)
