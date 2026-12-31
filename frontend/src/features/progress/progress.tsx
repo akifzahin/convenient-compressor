@@ -112,7 +112,7 @@ export function ProgressScreen() {
               <span className="font-semibold">{cur.name}</span>
               <span className="text-muted-foreground">
                 {" "}
-                in {baseName(dirName(curItem.path))}: {pct.toFixed(pct < 10 ? 1 : 0)}% of this file{fileLeft}
+                in {baseName(dirName(curItem.path))}: {cur.testing ? "testing short pieces first" : `${pct.toFixed(pct < 10 ? 1 : 0)}% of this file${fileLeft}`}
               </span>
             </>
           ) : (

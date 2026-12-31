@@ -526,7 +526,7 @@ class H(BaseHTTPRequestHandler):
                     res = JOB["results"][since:]
                     done = len(JOB["results"])
                 cur = ITEMS.get(JOB["cur"]) if JOB["cur"] is not None else None
-                cur = {"id": cur["id"], "name": cur["name"], "pct": cur.get("pct", 0),
+                cur = {"id": cur["id"], "name": cur["name"], "pct": cur.get("pct", 0), "testing": bool(cur.get("testing")),
                        "seconds": max(0, time.time() - cur.get("started", time.time()))} if cur else None
                 m = RUNS.get(RUN_ID[0])
                 rep_path = m.get("html_path", "") if (m and not JOB["running"]) else ""

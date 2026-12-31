@@ -804,10 +804,11 @@ def process_video(item):
                 return
         if OPT["skip_test"] and ff:
             JOB["cur"] = item["id"]
-            item.update(pct=0.0, started=time.time())
+            item.update(pct=0.0, started=time.time(), testing=True)
             LOG.info("trying short pieces of %s first", path)
             mode = "gpu" if JOB["gpu"] and not JOB["gpu_broken"] else ("slow" if OPT.get("vmode") == "slow" else "cpu")
             ratio = skiptest.guess_ratio(ff, path, item["size"], JOB.get("vspec") or JOB["vkey"], mode, info, None, cancel)
+            item.pop("testing", None)
             if ratio is not None:
                 LOG.info("guess for %s: about %d%% of the original size", path, round(ratio * 100))
                 if ratio >= skiptest.SKIP_AT:

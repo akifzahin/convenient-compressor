@@ -30,6 +30,7 @@ export interface Cur {
   id: number
   name: string
   pct?: number
+  testing?: boolean // trying short pieces first
   seconds?: number // time spent on this file so far
 }
 

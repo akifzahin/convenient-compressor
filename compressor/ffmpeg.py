@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from .core import APP_DIR, APP_TITLE, DATA_DIR, Cancelled, GPU_Q, LOG, OPT
 
 
@@ -241,6 +242,13 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
     return cmd
 
 
+STALL = 300  # seconds without a single new frame before a file is given up on
+
+
+class Stalled(Exception):
+    pass
+
+
 def _run_ff(cmd, item, cancel, dur):
     """Run ffmpeg and keep item['pct'] up to date. Returns (exit code, last stderr lines)."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
@@ -253,12 +261,27 @@ def _run_ff(cmd, item, cancel, dur):
 
     t = threading.Thread(target=drain, daemon=True)
     t.start()
+    moved, stalled = [time.time()], []
+
+    def watch():  # its own thread: reading the output blocks for as long as FFmpeg says nothing
+        while proc.poll() is None:
+            if time.time() - moved[0] > STALL:
+                stalled.append(True)
+                proc.kill()
+                return
+            time.sleep(min(1.0, STALL / 4))
+
+    threading.Thread(target=watch, daemon=True).start()
+    seen = {}
     try:
         for raw in iter(proc.stdout.readline, b""):
             if cancel.is_set():
                 proc.terminate()
                 raise Cancelled()
             line = raw.decode("utf-8", "replace").strip()
+            name, _, value = line.partition("=")
+            if name in ("frame", "out_time_us", "total_size") and seen.get(name) != value:
+                seen[name], moved[0] = value, time.time()
             if line.startswith("out_time_us=") and dur:
                 try:
                     item["pct"] = max(0.0, min(99.9, int(line.split("=", 1)[1]) / 1e6 / dur * 100.0))
@@ -269,6 +292,8 @@ def _run_ff(cmd, item, cancel, dur):
     finally:
         if proc.poll() is None:
             proc.kill()
+    if stalled:
+        raise Stalled("no progress for %d minutes, so it was skipped" % max(1, STALL // 60))
     return rc, errs
 
 
