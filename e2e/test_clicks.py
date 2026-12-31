@@ -260,16 +260,18 @@ def test_move_from_android_asks_before_deleting(page, tmp_path):
             move.update(state="deleted", deleted=2, deleted_bytes=20)
         replies = {"phonestatus": {"adb": True, "devices": [{"serial": "x", "state": "device", "name": "Test phone"}]},
                    "phonefolders": {"state": "done", "folders": [{"path": "/sdcard/DCIM", "name": "DCIM", "files": 2, "bytes": 20}]},
-                   "phonecopystatus": move}
+                   "phonecopystatus": move,
+                   "phonecopied": {"files": [{"id": 1, "name": "IMG_1.jpg", "size": 10, "kind": "image", "checked": True}], "more": 0}}
         route.fulfill(json=replies.get(name, {"ok": True}))
 
     page.route("**/api/phone*", answer)
     page.route("**/api/listdir", lambda r: r.fulfill(json={"path": str(tmp_path), "parent": "", "dirs": [], "files": [], "media": 0}))
     button(page, "Start").click()
     button(page, "Move from Android").click()
-    page.get_by_role("checkbox").last.click()
+    page.get_by_role("checkbox", name=re.compile("Select all")).click()
     page.get_by_role("button", name=re.compile("Choose where to copy")).click()
     button(page, "Choose this folder").click()
+    expect(page.get_by_text("IMG_1.jpg")).to_be_visible()
     button(page, "Delete 2 files from phone").click()
     assert not [s for s in sent if s[0] == "phonedelete"]  # nothing is deleted before the second yes
     button(page, "Yes, delete").click()

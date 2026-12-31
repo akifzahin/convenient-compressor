@@ -642,6 +642,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(phonefiles.start_copy(body.get("folders"), body.get("dest")))
             if path == "/api/phonecopystatus":
                 return self._json(phonefiles.status())
+            if path == "/api/phonecopied":
+                return self._json(phonefiles.copied())
             if path == "/api/phonecancel":
                 return self._json(phonefiles.cancel())
             if path == "/api/phonedismiss":

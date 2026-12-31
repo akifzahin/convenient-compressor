@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
-import { Folder, TriangleAlert } from "lucide-react"
+import { FileVideo, Folder, FolderOpen, Image as ImageIcon, TriangleAlert } from "lucide-react"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Progress } from "@/shared/ui/progress"
 import { ScanStats, type ScanNumbers } from "@/shared/components/scan-panel"
 import { api, sleep } from "@/shared/lib/api"
 import { fmt } from "@/shared/lib/format"
+import { view } from "@/shared/lib/store"
 
 interface PhoneFolder {
   path: string
@@ -102,6 +103,13 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
         </div>
       ) : (
         <>
+          <label className="flex cursor-pointer items-center gap-3 px-3 text-sm font-medium">
+            <Checkbox
+              checked={chosen.length === folders.length ? true : chosen.length > 0 ? "indeterminate" : false}
+              onCheckedChange={() => setPicked(chosen.length === folders.length ? [] : folders.map((f) => f.path))}
+            />
+            Select all ({folders.length} folder{folders.length === 1 ? "" : "s"})
+          </label>
           <ul className="max-h-64 overflow-y-auto rounded-xl border">
             {folders.map((f) => (
               <li key={f.path}>
@@ -127,6 +135,55 @@ export function PhoneFolders({ onCopy, error }: { onCopy: (folders: string[]) =>
             Search the phone again
           </Button>
         </>
+      )}
+    </div>
+  )
+}
+
+interface Copied {
+  id: number
+  name: string
+  size: number
+  kind: "image" | "video"
+  checked: boolean
+}
+
+// What landed on this PC. A file name opens it in the app's viewer.
+function CopiedFiles({ dest }: { dest: string }) {
+  const [list, setList] = useState<{ files: Copied[]; more: number } | null>(null)
+  const [msg, setMsg] = useState("")
+
+  useEffect(() => {
+    void api<{ files: Copied[]; more: number }>("/api/phonecopied").then(setList)
+  }, [])
+
+  const openFolder = async () => {
+    const r = await api<{ error?: string }>("/api/reveal", { path: dest })
+    setMsg(r.error ?? "")
+  }
+
+  return (
+    <div className="space-y-2 text-left">
+      <Button variant="outline" className="w-full" onClick={() => void openFolder()}>
+        <FolderOpen /> Open folder
+      </Button>
+      {msg && <p className="text-sm text-destructive">{msg}</p>}
+      {list && list.files.length > 0 && (
+        <ul className="max-h-48 overflow-y-auto rounded-xl border">
+          {list.files.map((f) => (
+            <li key={f.id}>
+              <button type="button" onClick={() => view(f.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent">
+                {f.kind === "video" ? <FileVideo className="size-4 shrink-0 text-data" /> : <ImageIcon className="size-4 shrink-0 text-data" />}
+                <span className="min-w-0 flex-1 truncate" title={f.name}>
+                  {f.name}
+                </span>
+                {!f.checked && <span className="text-xs text-destructive">not checked</span>}
+                <span className="text-xs text-muted-foreground tabular-nums">{fmt(f.size)}</span>
+              </button>
+            </li>
+          ))}
+          {list.more > 0 && <li className="px-3 py-2 text-xs text-muted-foreground">{list.more} more files are in the folder.</li>}
+        </ul>
       )}
     </div>
   )
@@ -196,6 +253,8 @@ export function PhoneMove({ move, onChange, onCompress }: { move: Move; onChange
         </p>
         <p className="mt-1 text-xs break-all text-muted-foreground">{move.dest}</p>
       </div>
+
+      <CopiedFiles dest={move.dest} />
 
       {(move.error || msg) && (
         <p role="alert" className="rounded-xl bg-[var(--warning-bg)] p-3 text-sm">

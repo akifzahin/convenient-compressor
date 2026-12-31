@@ -5,6 +5,7 @@ import { Input } from "@/shared/ui/input"
 import { Progress } from "@/shared/ui/progress"
 import { AndroidIcon } from "@/features/select/android-icon"
 import { api, sleep } from "@/shared/lib/api"
+import { useApp } from "@/shared/lib/store"
 import { FolderBrowser } from "@/shared/components/folder-browser"
 import { PhoneFolders, PhoneMove, type Move } from "@/features/select/phone-files"
 
@@ -122,7 +123,7 @@ export function PhoneDialog({ onClose, onCompress }: { onClose: () => void; onCo
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !picked) onClose()
+      if (e.key === "Escape" && !picked && useApp.getState().viewing === null) onClose()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)

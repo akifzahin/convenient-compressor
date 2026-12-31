@@ -12,7 +12,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import phone
+from . import core, phone
 from .core import EXTS, LOG, VIDEO_EXTS
 
 ROOT = "/sdcard"
@@ -344,6 +344,24 @@ def start_copy(names, dest):
 
 def busy():
     return MOVE["state"] in ("copying", "checking", "deleting")
+
+
+def copied(limit=500):
+    """The files now on this PC, registered so the app's own viewer can open them."""
+    files = [f for f in MOVE.get("files", []) if "local" in f and os.path.isfile(f["local"])]
+    rows = []
+    with core.LOCK:
+        for f in files[:limit]:
+            it = core.ITEMS.get(f.get("id"))
+            if not it or it["path"] != f["local"]:
+                f["id"] = core.NEXT_ID[0]
+                core.NEXT_ID[0] += 1
+                video = os.path.splitext(f["local"])[1].lower() in VIDEO_EXTS | {".3gp"}
+                it = core.ITEMS[f["id"]] = {"id": f["id"], "path": f["local"], "name": os.path.basename(f["local"]), "size": f["size"],
+                                            "kind": "video" if video else "image", "new_size": None, "psnr": None, "q": "",
+                                            "status": "pending", "msg": ""}
+            rows.append({"id": f["id"], "name": it["name"], "size": f["size"], "kind": it["kind"], "checked": "checked" in f})
+    return {"files": rows, "more": max(0, len(files) - limit)}
 
 
 def status():

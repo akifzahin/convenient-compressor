@@ -80,6 +80,14 @@ def test_copy_check_then_delete(fake):
     assert (dest / "DCIM" / "Camera" / "a.jpg").read_bytes() == b"first photo"
 
 
+def test_copied_files_can_be_opened_in_the_viewer(fake):
+    copy(fake[1])
+    rows = pf.copied()["files"]
+    assert [(r["name"], r["kind"], r["checked"]) for r in rows] == [("a.jpg", "image", True), ("b.jpg", "image", True)]
+    assert pf.copied()["files"] == rows  # asking again keeps the same ids
+    assert pf.core.ITEMS[rows[0]["id"]]["path"].startswith(str(fake[1]))
+
+
 def test_a_bad_copy_stays_on_the_phone(fake, monkeypatch):
     camera, dest = fake
 
