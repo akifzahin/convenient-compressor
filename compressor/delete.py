@@ -1,7 +1,8 @@
 """Moving originals to the Recycle Bin after a verified compression."""
 import os
 import shutil
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from .core import ITEMS, LOG, Image
 from .probe import probe_video
 
@@ -147,13 +148,24 @@ def _check_delete(i):
     return None
 
 
+def _timed_check(i):
+    """_check_delete, noting in the log any file that takes long, so a stall can be traced."""
+    start = time.time()
+    problem = _check_delete(i)
+    if time.time() - start > 5:
+        LOG.info("slow check (%.0f s): %s", time.time() - start, ITEMS.get(i, {}).get("path", i))
+    return problem
+
+
 def delete_originals(ids, permanent):
     PROGRESS.update(running=True, stage="checking", done=0, total=len(ids))
     try:
-        problems = []
+        LOG.info("checking %d originals before removing them", len(ids))
+        problems = [None] * len(ids)
         with ThreadPoolExecutor(max_workers=max(2, min(8, os.cpu_count() or 2))) as ex:  # checks in parallel
-            for bad in ex.map(_check_delete, ids):
-                problems.append(bad)
+            checks = {ex.submit(_timed_check, i): n for n, i in enumerate(ids)}
+            for done in as_completed(checks):  # count each as it finishes: one slow file must not freeze the bar
+                problems[checks[done]] = done.result()
                 PROGRESS["done"] += 1
         PROGRESS.update(stage="moving", done=0)
         out = []
