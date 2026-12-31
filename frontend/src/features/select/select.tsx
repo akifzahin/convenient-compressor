@@ -1,21 +1,39 @@
-import { useState } from "react"
-import { FileVideo, Folder, FolderOpen, Image as ImageIcon, Monitor, X, type LucideIcon } from "lucide-react"
-import { Button } from "@/shared/ui/button"
-import { ContinueButton } from "@/shared/components/continue-button"
-import { Checkbox } from "@/shared/ui/checkbox"
-import { Input } from "@/shared/ui/input"
-import { FolderBrowser } from "@/shared/components/folder-browser"
-import { ScanPanel } from "@/shared/components/scan-panel"
-import { baseName, dirName } from "@/shared/lib/format"
-import { AndroidIcon } from "@/features/select/android-icon"
-import { PhoneDialog } from "@/features/select/phone-dialog"
-import { scanAndRoute } from "@/features/select/scan"
-import { useApp } from "@/shared/lib/store"
-import { cn } from "@/shared/lib/utils"
+import { useState } from "react";
+import {
+  FileVideo,
+  Folder,
+  FolderOpen,
+  Image as ImageIcon,
+  Monitor,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { Button } from "@/shared/ui/button";
+import { ContinueButton } from "@/shared/components/continue-button";
+import { Checkbox } from "@/shared/ui/checkbox";
+import { Input } from "@/shared/ui/input";
+import { FolderBrowser } from "@/shared/components/folder-browser";
+import { ScanPanel } from "@/shared/components/scan-panel";
+import { baseName, dirName } from "@/shared/lib/format";
+import { AndroidIcon } from "@/features/select/android-icon";
+import { PhoneDialog } from "@/features/select/phone-dialog";
+import { scanAndRoute } from "@/features/select/scan";
+import { useApp } from "@/shared/lib/store";
+import { cn } from "@/shared/lib/utils";
 
-const VIDEO_FILE = /\.(mp4|mov|mkv|avi|wmv|m4v|webm|ts|mts|m2ts|flv)$/i
+const VIDEO_FILE = /\.(mp4|mov|mkv|avi|wmv|m4v|webm|ts|mts|m2ts|flv)$/i;
 
-function Row({ icon: Icon, name, meta, onRemove }: { icon: LucideIcon; name: string; meta: string; onRemove: () => void }) {
+function Row({
+  icon: Icon,
+  name,
+  meta,
+  onRemove,
+}: {
+  icon: LucideIcon;
+  name: string;
+  meta: string;
+  onRemove: () => void;
+}) {
   return (
     <li className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
       <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-data/15 text-data">
@@ -27,41 +45,57 @@ function Row({ icon: Icon, name, meta, onRemove }: { icon: LucideIcon; name: str
           {meta}
         </div>
       </div>
-      <Button variant="ghost" size="icon" aria-label={"Remove " + name} onClick={onRemove}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={"Remove " + name}
+        onClick={onRemove}
+      >
         <X />
       </Button>
     </li>
-  )
+  );
 }
 
 export function Select() {
-  const { folders, files, recursive, patch } = useApp()
-  const [paste, setPaste] = useState("")
-  const [showPaste, setShowPaste] = useState(false)
-  const [msg, setMsg] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [browse, setBrowse] = useState(false)
-  const [phone, setPhone] = useState(false)
-  const count = folders.length + files.length
-  const empty = count === 0
+  const { folders, files, recursive, patch } = useApp();
+  const [paste, setPaste] = useState("");
+  const [showPaste, setShowPaste] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [browse, setBrowse] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const count = folders.length + files.length;
+  const empty = count === 0;
 
-  const addFolders = (ps: string[]) => patch({ folders: [...new Set([...folders, ...ps])] })
-  const addFiles = (ps: string[]) => patch({ files: [...new Set([...files, ...ps])] })
+  const addFolders = (ps: string[]) =>
+    patch({ folders: [...new Set([...folders, ...ps])] });
+  const addFiles = (ps: string[]) =>
+    patch({ files: [...new Set([...files, ...ps])] });
 
   const next = async () => {
-    setBusy(true)
-    setMsg("")
-    const err = await scanAndRoute()
-    setBusy(false)
-    setMsg(err)
-  }
+    setBusy(true);
+    setMsg("");
+    const err = await scanAndRoute();
+    setBusy(false);
+    setMsg(err);
+  };
 
   return (
     <div className="max-w-3xl">
-      <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">Add your photos and videos</h1>
-      <p className="mt-3 mb-6 max-w-xl text-muted-foreground">Pick folders or single files. Nothing is changed yet.</p>
+      <h1 className="display text-4xl font-extrabold tracking-tight sm:text-5xl">
+        Add your photos and videos
+      </h1>
+      <p className="mt-3 mb-6 max-w-xl text-muted-foreground">
+        Pick folders or single files. Nothing is changed yet.
+      </p>
 
-      <div className={cn("rounded-2xl border bg-card px-6 text-center", empty ? "py-12" : "py-5")}>
+      <div
+        className={cn(
+          "rounded-2xl border bg-card px-6 text-center",
+          empty ? "py-12" : "py-5",
+        )}
+      >
         {empty && (
           <>
             <FolderOpen className="mx-auto size-10 text-data" />
@@ -79,7 +113,10 @@ export function Select() {
         </Button>
         <Button
           size="lg"
-          className={cn("ml-3 h-12 rounded-xl bg-data px-6 text-base text-white hover:bg-data/85 dark:text-black", empty && "mt-5")}
+          className={cn(
+            "ml-3 h-12 rounded-xl bg-data px-6 text-base text-white hover:bg-data/85",
+            empty && "mt-5",
+          )}
           onClick={() => setPhone(true)}
         >
           <AndroidIcon className="size-5 text-white" />
@@ -93,16 +130,20 @@ export function Select() {
               onChange={(e) => setPaste(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  const v = paste.trim().replace(/^"|"$/g, "")
-                  if (v) addFolders([v])
-                  setPaste("")
+                  const v = paste.trim().replace(/^"|"$/g, "");
+                  if (v) addFolders([v]);
+                  setPaste("");
                 }
               }}
               placeholder="Paste a folder path and press Enter"
               className="mx-auto max-w-md"
             />
           ) : (
-            <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground" onClick={() => setShowPaste(true)}>
+            <button
+              type="button"
+              className="text-sm text-muted-foreground underline hover:text-foreground"
+              onClick={() => setShowPaste(true)}
+            >
               Paste a folder path instead
             </button>
           )}
@@ -112,7 +153,15 @@ export function Select() {
       {count > 0 && (
         <ul className="mt-6 space-y-2">
           {folders.map((p) => (
-            <Row key={"d" + p} icon={Folder} name={baseName(p)} meta={p} onRemove={() => patch({ folders: folders.filter((x) => x !== p) })} />
+            <Row
+              key={"d" + p}
+              icon={Folder}
+              name={baseName(p)}
+              meta={p}
+              onRemove={() =>
+                patch({ folders: folders.filter((x) => x !== p) })
+              }
+            />
           ))}
           {files.map((p) => (
             <Row
@@ -129,11 +178,16 @@ export function Select() {
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         {folders.length > 0 ? (
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={recursive} onCheckedChange={(v) => patch({ recursive: v === true })} />
+            <Checkbox
+              checked={recursive}
+              onCheckedChange={(v) => patch({ recursive: v === true })}
+            />
             Include folders inside folders
           </label>
         ) : (
-          <span className="text-sm text-muted-foreground">{count ? "" : "Add something to continue."}</span>
+          <span className="text-sm text-muted-foreground">
+            {count ? "" : "Add something to continue."}
+          </span>
         )}
         <ContinueButton disabled={empty || busy} onClick={next} />
       </div>
@@ -147,15 +201,15 @@ export function Select() {
           title="Add photos, videos or folders"
           onClose={() => setBrowse(false)}
           onPick={(p) => {
-            addFolders([p])
-            setBrowse(false)
+            addFolders([p]);
+            setBrowse(false);
           }}
           onPickFiles={(ps) => {
-            addFiles(ps)
-            setBrowse(false)
+            addFiles(ps);
+            setBrowse(false);
           }}
         />
       )}
     </div>
-  )
+  );
 }
