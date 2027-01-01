@@ -2,6 +2,10 @@ name: Build exe
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Version for a draft release, such as v1.0.0 (empty = just build)
+        required: false
   push:
     paths:
       - scripts/build_exe.py
@@ -11,6 +15,8 @@ jobs:
   exe:
     name: Windows exe
     runs-on: windows-latest
+    permissions:
+      contents: write  # only used to create the draft release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,3 +58,14 @@ jobs:
         with:
           name: ConvenientCompressor
           path: dist/ConvenientCompressor.exe
+      # A draft is visible only to the repository's owner until "Publish release" is pressed.
+      - name: Put the exe on a draft download page
+        if: inputs.release != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          gh release create $env:TAG dist/ConvenientCompressor.exe --draft --target $env:GITHUB_SHA `
+            --title "Convenient Compressor $env:TAG" --notes-file docs/RELEASE_NOTES.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

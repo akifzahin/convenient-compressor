@@ -13,7 +13,7 @@ For the screenshots, photos and videos that pile up on your drives. Everything r
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-blue.svg)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776AB.svg)
 
-[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Safety](#safety) · [Development](#development)
+[Download](#download) · [Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Safety](#safety) · [Development](#development)
 
 </div>
 
@@ -52,6 +52,15 @@ uploads anything itself.
 | 🌙 **Overnight** | Run for a set number of hours, biggest savings first |
 
 ## Quick start
+
+### Download
+
+**[Get the latest `ConvenientCompressor.exe`](https://github.com/akifzahin/convenient-compressor/releases/latest)**
+and double-click it. Nothing else to install.
+
+Windows may say *Windows protected your PC*, because the app is not signed. Choose **More info**, then **Run anyway**.
+
+### Run from source
 
 **You need** Windows, [Python 3.8+](https://www.python.org/downloads/) (tick *Add python.exe to PATH*) and
 [Node.js 20+](https://nodejs.org/).
