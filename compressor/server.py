@@ -835,7 +835,7 @@ def main():
             if webview:
                 threading.Thread(target=srv.serve_forever, daemon=True).start()
                 try:
-                    window = webview.create_window(APP_TITLE, url, width=1180, height=860, min_size=(900, 640))
+                    window = webview.create_window(APP_TITLE, url, width=1180, height=860, min_size=(900, 640), zoomable=True)
                     window.events.closing += may_close
                     window.events.loaded += lambda: LOG.info("window loaded")
                     webview.start()
