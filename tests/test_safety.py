@@ -92,7 +92,9 @@ def test_1080p_means_the_short_side(tmp_path, ffmpeg):
 
 def test_hdr_is_seen_in_mkv(tmp_path, ffmpeg):
     path = tmp_path / "hdr.mkv"
-    _run(ffmpeg, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "1", "-c:v", "libx265", "-x265-params",
+    # setparams marks the frames themselves: newer FFmpeg versions take the file's colour tags from them
+    _run(ffmpeg, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "1", "-vf",
+         "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-c:v", "libx265", "-x265-params",
          "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc", "-color_primaries", "bt2020",
          "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-pix_fmt", "yuv420p10le", path)
     assert probe.probe_video(str(path)).get("hdr") == "HDR10"
