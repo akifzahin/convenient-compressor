@@ -183,7 +183,7 @@ def after_run(cancelled):
 def recycle_originals(ids, meta):
     """The "remove originals when finished" switch: only copies made or found this run, only after the same
     safety checks as the button, and only ever to the Recycle Bin. Copies with a quality warning are left."""
-    good = [i for i in ids if ITEMS[i]["status"] in ("ok", "done") and ITEMS[i].get("new_path")]
+    good = [i for i in ids if ITEMS[i]["status"] in ("ok", "done") and not ITEMS[i].get("warn") and ITEMS[i].get("new_path")]
     res = delete_originals(good, False)
     bad = [r for r in res if not r["ok"]]
     JOB["recycled"] = {"ok": len(res) - len(bad), "failed": len(bad), "msg": bad[0]["msg"] if bad else ""}
@@ -207,7 +207,7 @@ def run_job(ids, preset, meta):
             JOB["recycled"] = {"ok": 0, "failed": 0, "msg": "", "replaced": True}
 
         def replace(item):
-            if item.get("status") not in ("ok", "done") or not item.get("new_path"):
+            if item.get("status") not in ("ok", "done") or item.get("warn") or not item.get("new_path"):
                 return
             ok, msg = replace_original(item["id"])
             with LOCK:

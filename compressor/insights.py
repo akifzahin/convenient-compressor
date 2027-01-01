@@ -15,8 +15,9 @@ BITS_PER_PIXEL = 0.07  # what a good H.265 copy needs, per pixel per frame
 def target_rate(info, height, fps):
     """Bits per second a good smaller copy of this video would need."""
     w, h, f = info.get("w") or 1920, info.get("h") or 1080, info.get("f") or 30
-    if height and h > height:
-        w, h = w * height / h, height
+    if height and min(w, h) > height:  # "1080p" means the short side, upright or not
+        k = height / min(w, h)
+        w, h = w * k, h * k
     if fps:
         f = min(f, fps)
     return BITS_PER_PIXEL * w * h * min(f, 60)
@@ -63,8 +64,8 @@ def video_info(path):
 def one(item, height=1080, fps=0):
     """[bytes likely saved, "done" | "worth" | "efficient"] for one scanned file."""
     known = db_get(item["path"])
-    if known and known[0] == item["size"] and known[4] in ("ok", "kept"):
-        return [0, "done" if known[4] == "ok" else "efficient"]
+    if known and known[0] == item["size"] and known[4] in ("ok", "warn", "kept"):
+        return [0, "done" if known[4] != "kept" else "efficient"]
     if item["kind"] == "image":
         return list(image_saving(item["path"], item["size"]))
     return list(video_saving(video_info(item["path"]), item["size"], height, fps))

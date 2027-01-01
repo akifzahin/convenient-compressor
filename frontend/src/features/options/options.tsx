@@ -29,7 +29,7 @@ function howLong(seconds: number) {
 }
 
 export function Options() {
-  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, replace, vspeed, imgfmt, vcodec, skipTest, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
+  const { items, ff, preset, vres, vfps, vq, vaudio, maxside, recycle, replace, vspeed, imgfmt, vcodec, stopAfter, more, folders, files, recursive, outMode, outDir, protect, copyRest, patch, allItems, scope } = useApp()
   const [browse, setBrowse] = useState(false)
   const [est, setEst] = useState<Estimate | "error" | null>(null)
   const [estPct, setEstPct] = useState<number | null>(null)
@@ -39,7 +39,7 @@ export function Options() {
 
   const vpreset = presetFor(vres, vq)
   const video = useMemo(() => ({ h: vres, fps: vfps, crf: vq, audio: vaudio }), [vres, vfps, vq, vaudio])
-  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, skipTest, stopAfter }
+  const choices = { outMode, outdir: outDir, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, protect, copyRest, stopAfter }
 
   const list = useMemo(() => Object.values(items), [items])
   const ids = useMemo(() => list.map((i) => i.id), [list])
@@ -134,7 +134,7 @@ export function Options() {
       video,
       ids,
       settings: {} as Record<string, unknown>,
-      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, replace, skip_test: skipTest, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
+      opts: { ...DEFAULT_OPTS, meta: more.meta, after: more.after, protect, imgfmt, vcodec, maxside, recycle, replace, stop_after: stopAfter, copy_rest: copyRest, vmode: vspeed, gpu: vspeed === "gpu" },
       force,
     }
     // Everything needed to carry straight on after the app was closed.
@@ -157,7 +157,7 @@ export function Options() {
       return
     }
     void api("/api/settings", { set: choices })
-    patch({ step: "progress", lastStart: body, earlier: {}, recycle: false, replace: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
+    patch({ step: "progress", recycle: false, replace: false, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: dir })
   }
 
   const goal = goalOf({ preset, imgfmt, maxside, vres, vfps, vq, vaudio, vcodec, vspeed }, !!ff?.gpu, totals.photos > 0, totals.videos > 0)

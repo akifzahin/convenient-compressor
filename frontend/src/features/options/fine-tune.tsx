@@ -103,7 +103,7 @@ export function FineTune({
   videoEst: { crf: number; before: number; after: number } | null
   onBrowse: () => void
 }) {
-  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, skipTest, hdrFound, patch } = useApp()
+  const { ff, preset, vres, vfps, vq, vaudio, maxside, vspeed, imgfmt, vcodec, more, outMode, outDir, protect, copyRest, hdrFound, patch } = useApp()
   const [open, setOpen] = useState("")
   const toggle = (name: string) => () => setOpen(open === name ? "" : name)
   const title = <T extends string>(list: Opt<T>[], v: T) => list.find((o) => o.value === v)?.title ?? v
@@ -204,10 +204,6 @@ export function FineTune({
                 ? `Skip the ${hdrFound.toLocaleString()} HDR video${hdrFound === 1 ? "" : "s"}, so their colours are not washed out`
                 : "Skip HDR videos, so their colours are not washed out",
             )}
-          <label className="flex items-start gap-2.5 text-sm">
-            <Checkbox className="mt-0.5" checked={skipTest} onCheckedChange={(v) => patch({ skipTest: v === true })} />
-            <span>Try short pieces first and skip videos that would barely shrink</span>
-          </label>
         </Row>
       )}
       <Row

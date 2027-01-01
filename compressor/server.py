@@ -487,7 +487,6 @@ class H(BaseHTTPRequestHandler):
                                maxside=o.get("maxside") if o.get("maxside") in MAX_SIDES else 0,
                                recycle=o.get("recycle") is True and o.get("replace") is not True,
                                replace=o.get("replace") is True,
-                               skip_test=o.get("skip_test") is True,
                                stop_after=max(0.0, min(1000.0, float(o.get("stop_after") or 0))))
                     ENC_METHOD[0] = OPT["effort"]
                 except (TypeError, ValueError):
@@ -517,11 +516,6 @@ class H(BaseHTTPRequestHandler):
                 if not isinstance(want, list):
                     return self._json({"error": "Nothing selected. Scan first."})
                 want = {w for w in want if isinstance(w, int)}
-                if not OPT["skip_test"]:  # "compress anyway": put back what the short test left alone
-                    for i in want:
-                        if i in ITEMS and ITEMS[i].pop("test_skip", False):
-                            ITEMS[i].update(status="pending", msg="")
-                            ITEMS[i].pop("copied", None)
                 ids = [i for i, it in ITEMS.items() if i in want and it["status"] in ("pending", "cancelled")]
                 # an output folder inside a chosen folder holds earlier results: don't compress those again
                 if outdir and not any(_inside(r, outdir) for r in roots):
@@ -566,7 +560,7 @@ class H(BaseHTTPRequestHandler):
                     res = JOB["results"][since:]
                     done = len(JOB["results"])
                 cur = ITEMS.get(JOB["cur"]) if JOB["cur"] is not None else None
-                cur = {"id": cur["id"], "name": cur["name"], "pct": cur.get("pct", 0), "testing": bool(cur.get("testing")),
+                cur = {"id": cur["id"], "name": cur["name"], "pct": cur.get("pct", 0),
                        "seconds": max(0, time.time() - cur.get("started", time.time()))} if cur else None
                 m = RUNS.get(RUN_ID[0])
                 rep_path = m.get("html_path", "") if (m and not JOB["running"]) else ""

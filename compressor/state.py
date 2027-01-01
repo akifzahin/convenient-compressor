@@ -5,7 +5,7 @@ import logging.handlers
 import os
 import threading
 import time
-from .core import BASE_DIR, Image, LOG, _thumb, same_picture, RECENT
+from .core import BASE_DIR, EXTS, PRESETS, VIDEO_EXTS, Image, LOG, _thumb, same_picture, RECENT
 
 
 try:
@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS files(key TEXT PRIMARY KEY, src TEXT, kind TEXT, size
   out TEXT, new_size INTEGER, status TEXT, preset TEXT, psnr REAL, ts REAL);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, started REAL, finished REAL, status TEXT,
   total INTEGER, settings TEXT);
+CREATE INDEX IF NOT EXISTS files_out ON files(out COLLATE NOCASE);
 """
 DB_LOCK = threading.RLock()
 _DB = {"con": None, "persistent": True, "writes": 0, "error": ""}
@@ -110,7 +111,7 @@ def db_get(path):
         return None
     try:
         with DB_LOCK:
-            return con.execute("SELECT size, mtime_ns, out, new_size, status, preset FROM files WHERE key=?",
+            return con.execute("SELECT size, mtime_ns, out, new_size, status, preset, psnr FROM files WHERE key=?",
                                (fkey(path),)).fetchone()
     except Exception as e:  # noqa
         LOG.warning("db read failed: %s", e)
@@ -124,13 +125,15 @@ def db_tally():
         return {"files": 0, "saved": 0}
     with DB_LOCK:
         n, saved = con.execute("SELECT COUNT(*), COALESCE(SUM(size - new_size), 0) FROM files"
-                               " WHERE status='ok' AND new_size IS NOT NULL AND new_size < size").fetchone()
+                               " WHERE status IN ('ok','warn') AND new_size IS NOT NULL AND new_size < size").fetchone()
     return {"files": n, "saved": saved}
 
 
 def db_put(item, label):
     """Remember the outcome of one file (compressed or deliberately left alone)."""
     status = "ok" if item.get("status") in ("ok", "warn", "done") else "kept" if item.get("status") == "kept" else None
+    if status == "ok" and (item.get("status") == "warn" or item.get("warn")):
+        status = "warn"
     con = db() if status else None
     if con is None:
         return
@@ -146,19 +149,45 @@ def db_put(item, label):
         LOG.warning("db write failed: %s", e)
 
 
+def _was_poor(label, score):
+    lowest = (PRESETS.get((label or "").split("-")[0]) or {}).get("min_psnr")
+    return lowest is not None and score is not None and score < lowest
+
+
+def _claimed(out, src, label=None):
+    """True when the history says this copy was made from another file, or (with a label) with other settings."""
+    con = db()
+    if con is None or not out:
+        return False
+    with DB_LOCK:
+        rows = con.execute("SELECT key, preset FROM files WHERE out = ? COLLATE NOCASE", (out,)).fetchall()
+    return any(key != fkey(src) or (label and preset not in (label, "earlier")) for key, preset in rows)
+
+
+def _shares_name(src):
+    """Is there another picture (or video) with the same name and a different ending? Then a copy's name can't say whose it is."""
+    stem, ext = os.path.splitext(src)
+    kinds = VIDEO_EXTS if ext.lower() in VIDEO_EXTS else EXTS
+    return any(os.path.isfile(stem + other) for other in kinds if other != ext.lower())
+
+
 def db_known(path, size, mtime_ns, label, strict):
     r = db_get(path)
     if not r:
         return None
-    rsize, rmt, out, new_size, status, rlabel = r
+    rsize, rmt, out, new_size, status, rlabel, score = r
     if rsize != size or rmt != mtime_ns:
         return None  # the source changed since - treat as new
-    if status == "ok":
+    if status in ("ok", "warn"):
+        if _claimed(out, path):  # two sources on record for one copy: can't tell whose it is
+            return None
+        if status == "ok" and _was_poor(rlabel, score):  # saved by an older version as plain "ok"
+            status = "warn"
         if strict and label is not None and rlabel != label:
             return None
         try:
             if out and new_size and os.path.getsize(out) == new_size:
-                return ("ok", out, new_size, rlabel)
+                return (status, out, new_size, rlabel)
         except OSError:
             pass
         return None
@@ -172,13 +201,15 @@ def image_dims(p):
         return im.size
 
 
-def find_output(src, st, outdir, suffix, ext, content=False):
+def find_output(src, st, outdir, suffix, ext, content=False, label=None):
     """Look for an output of an earlier run, even one made before this version existed: same name (or name_2,
     name_3 ...), smaller, same 'date modified'. Images must also have the same dimensions; with content=True (or when
     the date doesn't match) a tiny-thumbnail comparison makes sure it really is the same picture."""
     found = _find_output(src, st, outdir, suffix, ext, content)
     if not found and suffix.startswith("_cc"):  # made before copies were marked "_cc"
         found = _find_output(src, st, outdir, "_" + suffix[3:], ext, content)
+    if found and (_shares_name(src) or _claimed(found[0], src, label)):
+        return None  # not surely ours: compress again rather than trust it
     return found
 
 
@@ -243,11 +274,11 @@ def already_done(item, suffix, ext, label, outdir, strict=False, check_db=True):
         if hit and hit[0] == "kept":
             return dict(base, status="kept", msg="left alone earlier (no gain)")
         if hit:
-            return dict(base, status="done", new_path=hit[1], new_size=hit[2], q=hit[3] or "earlier",
+            return dict(base, status="done", new_path=hit[1], new_size=hit[2], q=hit[3] or "earlier", warn=hit[0] == "warn",
                         msg="already compressed earlier")
-    found = find_output(path, st, outdir, suffix, ext, content=bool(item.get("dupstem")))
+    found = find_output(path, st, outdir, suffix, ext, content=bool(item.get("dupstem")), label=label if strict else None)
     if found:
-        return dict(base, status="done", new_path=found[0], new_size=found[1], q="earlier", msg="already compressed earlier")
+        return dict(base, status="done", new_path=found[0], new_size=found[1], q="earlier", warn=False, msg="already compressed earlier")
     return None
 
 

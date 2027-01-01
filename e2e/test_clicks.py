@@ -170,13 +170,12 @@ def test_report_ranks_by_savings(page, media):
     expect(viewer).to_have_count(0)
 
 
-def test_stop_after_and_skip_are_offered(page, media):
+def test_stop_after_is_offered(page, media):
     to_options(page, media)
     page.get_by_label("Stop after").select_option(label="8 hours")
     expect(page.get_by_text("Biggest savings go first.", exact=False)).to_be_visible()
     open_row(page, "Videos")
     expect(page.get_by_text(re.compile("Videos would come to about"))).to_be_visible(timeout=90000)
-    expect(page.get_by_role("checkbox", name="Try short pieces first and skip videos that would barely shrink")).to_be_checked()
     compress(page)
 
 
@@ -259,21 +258,6 @@ def test_move_from_android_opens_and_closes(page):
     expect(dialog).to_be_visible()
     button(page, "Close").click()
     expect(dialog).to_be_hidden()
-
-
-def test_a_video_left_alone_by_the_test_can_be_compressed_anyway(page, tmp_path):
-    folder = tmp_path / "long"
-    folder.mkdir()
-    # already very low quality, so compressing it again can't make it smaller
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
-                    "-vf", "noise=alls=40:allf=t", "-t", "125", "-c:v", "libx264", "-preset", "veryfast", "-crf", "40",
-                    "-pix_fmt", "yuv420p", str(folder / "long.mp4")], check=True)
-    to_options(page, folder)
-    compress(page)
-    expect(page.get_by_text("Left alone after a short test")).to_be_visible()
-    button(page, "Compress anyway").click()
-    expect(page.get_by_role("heading", name=re.compile("^Done"))).to_be_visible(timeout=180000)
-    expect(button(page, "Compress anyway")).to_be_hidden()
 
 
 def test_move_from_android_asks_before_deleting(page, tmp_path):

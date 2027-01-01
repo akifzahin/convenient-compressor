@@ -3,7 +3,8 @@ import os
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from .core import ITEMS, LOG, Image
+from .core import ITEMS, LOG, Image, _thumb, same_picture, several_pictures
+from .ffmpeg import ff_duration, find_ffmpeg
 from .probe import probe_video
 
 
@@ -161,22 +162,35 @@ def verify_pair(it):
             o.load()  # full decode: catches truncated or corrupt files
             osz = o.size
         with Image.open(p) as sr:
+            if several_pictures(sr):
+                raise RuntimeError("the original has several pictures inside - original kept")
             ssz = sr.size
         if osz != tuple(it.get("dims") or ssz):
             raise RuntimeError("compressed copy has different dimensions - original kept")
+        # a copy from an earlier run may come from an older version, so look at what's in it
+        if it["status"] == "done" and not same_picture(_thumb(p), n):
+            raise RuntimeError("the earlier copy doesn't look like the original - original kept")
     else:
         out = probe_video(n)
         if not out.get("d") or not out.get("w"):
             raise RuntimeError("compressed video's header can't be read - original kept")
         src = probe_video(p)
-        if src.get("d") and abs(out["d"] - src["d"]) > max(2.0, 0.03 * src["d"]):
-            raise RuntimeError("compressed video has a different length (%.0fs vs %.0fs) - original kept" % (out["d"], src["d"]))
+        length = src.get("d")
+        if not length:  # AVI, WMV and the like: ask FFmpeg
+            ff = find_ffmpeg()
+            length = ff_duration(ff, p) if ff else 0
+        if not length:
+            raise RuntimeError("can't read the original's length - original kept")
+        if abs(out["d"] - length) > max(2.0, 0.03 * length):
+            raise RuntimeError("compressed video has a different length (%.0fs vs %.0fs) - original kept" % (out["d"], length))
 
 
 def _check_delete(i):
     it = ITEMS.get(i)
     if not it or it["status"] not in ("ok", "warn", "done"):
         return "not eligible"
+    if it["status"] == "warn" or it.get("warn"):
+        return "the copy has a quality warning - original kept"
     p, n = it["path"], it.get("new_path")
     try:
         if not n or not os.path.isfile(n) or os.path.getsize(n) != it["new_size"] or it["new_size"] <= 0:

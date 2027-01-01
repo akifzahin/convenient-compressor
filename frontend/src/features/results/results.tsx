@@ -2,10 +2,9 @@ import { useEffect, useState, type ReactNode } from "react"
 import { FileName } from "@/shared/components/file-name"
 import { Check, ChevronDown, FolderOpen } from "lucide-react"
 import { Button } from "@/shared/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 import { Progress } from "@/shared/ui/progress"
 import { RunLog } from "@/shared/components/run-log"
-import { api, type DeleteResp, type ResultItem, type StartResp } from "@/shared/lib/api"
+import { api, type DeleteResp, type ResultItem } from "@/shared/lib/api"
 import { baseName, dirName, fmt } from "@/shared/lib/format"
 import { cn } from "@/shared/lib/utils"
 import { useApp } from "@/shared/lib/store"
@@ -19,7 +18,7 @@ function reason(r: ResultItem): string {
   if (r.status === "error") return "⚠️ Had a problem"
   if (r.status === "cancelled") return "⏸️ Not reached before you stopped"
   if (/Ultra HDR|Motion Photo|HDR video/.test(msg)) return "📸 Special phone photos and HDR videos (protected)"
-  if (r.status === "kept" || r.test_skip || /already|smaller than/i.test(msg)) return "📦 Already small enough"
+  if (r.status === "kept" || /already|smaller than/i.test(msg)) return "📦 Already small enough"
   return "❔ Skipped for another reason"
 }
 
@@ -52,7 +51,7 @@ function More({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function Results() {
-  const { results, earlier, lastStart, outDirUsed, allItems, recycled, more, patch } = useApp()
+  const { results, outDirUsed, allItems, recycled, more, patch } = useApp()
   const [msg, setMsg] = useState("")
   const [delMsg, setDelMsg] = useState("")
   const [tally, setTally] = useState<{ files: number; saved: number } | null>(null)
@@ -60,45 +59,33 @@ export function Results() {
   const [movedIds, setMovedIds] = useState<number[]>([])
   const [moving, setMoving] = useState<{ stage: string; done: number; total: number } | null>(null)
 
-  const all = { ...earlier, ...results }
-  const list = Object.values(all)
-  const testSkipped = list.filter((r) => r.test_skip)
+  const list = Object.values(results)
   const compressed = list.filter((r) => (r.status === "ok" || r.status === "warn") && r.new_size != null)
   const before = compressed.reduce((s, r) => s + r.size, 0)
   const saved = compressed.reduce((s, r) => s + r.size - (r.new_size ?? 0), 0)
   const percent = before ? Math.round((saved / before) * 100) : 0
   const others = list.filter((r) => !isDone(r.status))
   const cancelled = list.some((r) => r.status === "cancelled")
-  const deletable = list.filter((r) => isDone(r.status) && r.new_path && !movedIds.includes(r.id))
+  const doubtful = (r: ResultItem) => r.status === "warn" || !!r.warn
+  const deletable = list.filter((r) => isDone(r.status) && !doubtful(r) && r.new_path && !movedIds.includes(r.id))
+  const heldBack = list.filter((r) => isDone(r.status) && doubtful(r) && r.new_path).length
   const delDone = movedIds.length > 0
   const finished = new Set(list.filter((x) => isDone(x.status)).map((x) => x.id))
   const remaining = Object.values(allItems).filter((i) => !finished.has(i.id)).length
 
   const backToReport = () => {
     const rest = Object.fromEntries(Object.entries(allItems).filter(([id]) => !finished.has(Number(id)))) as typeof allItems
-    patch({ allItems: rest, items: rest, scope: "", results: {}, earlier: {}, since: 0, total: 0, outDirUsed: "", step: "report" })
+    patch({ allItems: rest, items: rest, scope: "", results: {}, since: 0, total: 0, outDirUsed: "", step: "report" })
   }
 
   const copied = list.filter((r) => r.copied).length
   const freed = delDone || !!recycled
 
   // Keeps the folders you picked, so you can change them and go again.
-  const backToSelect = () => patch({ step: "select", items: {}, allItems: {}, scope: "", results: {}, earlier: {}, since: 0, total: 0, outDirUsed: "" })
+  const backToSelect = () => patch({ step: "select", items: {}, allItems: {}, scope: "", results: {}, since: 0, total: 0, outDirUsed: "" })
 
   const first = list.find((r) => r.new_path)
   const folder = outDirUsed || (first?.new_path ? dirName(first.new_path) : "")
-
-  const compressAnyway = async (id: number) => {
-    if (!lastStart || !allItems[id]) return
-    const kept = Object.fromEntries(Object.entries(all).filter(([k]) => Number(k) !== id))
-    const opts = { ...(lastStart.opts as object), skip_test: false, recycle: false, replace: false, stop_after: 0, after: "none" }
-    const r = await api<StartResp>("/api/start", { ...lastStart, ids: [id], opts, force: true })
-    if (r.error) {
-      setMsg(r.error)
-      return
-    }
-    patch({ step: "progress", items: { [id]: allItems[id] }, earlier: kept, results: {}, since: 0, total: 1, recycled: null, startedAt: Date.now() })
-  }
 
   const openFolder = async () => {
     const r = await api<{ error?: string }>("/api/reveal", { path: folder })
@@ -192,7 +179,7 @@ export function Results() {
         </Step>
       )}
 
-      {(recycled || deletable.length > 0 || delDone || delMsg) && (
+      {(recycled || deletable.length > 0 || heldBack > 0 || delDone || delMsg) && (
         <>
           <Step n={2} title="Remove the big originals" done={freed}>
             {recycled ? (
@@ -205,6 +192,11 @@ export function Results() {
                 {deletable.length > 0 && !moving && (
                   <p className="text-sm text-muted-foreground">
                     {fmt(deletableBytes)} of originals. Each copy is checked first. Originals go to the Recycle Bin, so you can restore them.
+                  </p>
+                )}
+                {heldBack > 0 && (
+                  <p className="text-sm">
+                    ⚠️ {heldBack.toLocaleString()} original{heldBack === 1 ? " is" : "s are"} kept: the copy has a quality warning.
                   </p>
                 )}
                 {delMsg && <p className="rounded-lg bg-[var(--warning-bg)] p-3 text-sm">{delMsg}</p>}
@@ -233,31 +225,6 @@ export function Results() {
             </Step>
           )}
         </>
-      )}
-
-      {testSkipped.length > 0 && (
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle>Left alone after a short test</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p className="text-muted-foreground">Compressing these would probably save almost nothing.</p>
-            <div className="max-h-64 overflow-auto">
-              {testSkipped.map((r) => (
-                <div key={r.id} className="flex items-center gap-3 border-b border-border py-1.5 last:border-0">
-                  <span className="flex min-w-0 flex-1">
-                    <FileName id={r.id} name={r.name} />
-                  </span>
-                  <span className="whitespace-nowrap text-muted-foreground">{fmt(r.size)}</span>
-                  <Button variant="outline" size="sm" onClick={() => compressAnyway(r.id)}>
-                    Compress anyway
-                  </Button>
-                </div>
-              ))}
-            </div>
-            {msg && !folder && <p className="text-destructive">{msg}</p>}
-          </CardContent>
-        </Card>
       )}
 
       {others.length > 0 && (

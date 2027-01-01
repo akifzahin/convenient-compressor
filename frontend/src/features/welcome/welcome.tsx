@@ -126,7 +126,7 @@ export function Welcome() {
     }
     if (r.error) return r.error
     const items = Object.fromEntries(list.map((i) => [i.id, i]))
-    patch({ step: "progress", items, allItems: items, scope: "", lastStart: body, earlier: {}, recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: outdir })
+    patch({ step: "progress", items, allItems: items, scope: "", recycled: null, results: {}, since: 0, total: r.total ?? ids.length, startedAt: Date.now(), outDirUsed: outdir })
     return ""
   }
 

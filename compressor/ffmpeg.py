@@ -206,9 +206,14 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
     cmd += ["-map", "0:v:0"] + ([] if audio == "remove" else ["-map", "0:a?"]) + ["-sn", "-dn", "-map_metadata", "0"]
     vf = []
     # never upscales; both sides must be even numbers for the encoders
-    vf.append("scale=-2:'trunc(min(%d,ih)/2)*2'" % p["h"] if p["h"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'")
-    if on_card:
-        size = "-2:'trunc(min(%d,ih)/2)*2'" % p["h"] if p["h"] else "'trunc(iw/2)*2':'trunc(ih/2)*2'"
+    # "1080p" is the short side: the height of a wide video, the width of an upright one
+    side = p["h"]
+    wide_w, tall = "'trunc(min(%d,iw)/2)*2'" % (side or 0), "'trunc(min(%d,ih)/2)*2'" % (side or 0)
+    vf.append("scale='if(gt(iw,ih),-2,trunc(min(%d,iw)/2)*2)':'if(gt(iw,ih),trunc(min(%d,ih)/2)*2,-2)'" % (side, side)
+              if side else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'")
+    if on_card:  # only for videos that aren't turned, so the header's width and height can be trusted
+        upright = (info.get("h") or 0) > (info.get("w") or 0)
+        size = ((wide_w + ":-2") if upright else ("-2:" + tall)) if side else "'trunc(iw/2)*2':'trunc(ih/2)*2'"
         vf = ["scale_cuda=%s:format=yuv420p" % size]
     fps = info.get("f") or 0
     if p["fps"] and (not fps or fps > p["fps"] + 0.5):

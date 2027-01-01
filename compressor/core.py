@@ -97,6 +97,13 @@ except Exception:
 EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 if HEIC_OK:
     EXTS |= {".heic", ".heif"}
+
+
+def several_pictures(im):
+    """An animation or a file with pages. (A phone's JPEG can carry a hidden second picture: that doesn't count.)"""
+    return im.format in ("PNG", "TIFF", "GIF", "WEBP") and getattr(im, "n_frames", 1) > 1
+
+
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".mts", ".m2ts", ".flv"}
 # key -> (official HandBrake preset name, output suffix, short label)
 VIDEO_PRESETS = {
@@ -112,7 +119,7 @@ OLD_SUFFIX_RE = re.compile(r"_(small|(480p|720p|1080p|1440p|2160p|full|4k_hevc|h
 ENC_METHOD = [5]  # WebP encoder effort for real runs (0 fastest .. 6 smallest)
 GPU_Q = {"gameplay": 30, "balanced": 28, "high": 24, "keep4k": 28, "custom": 28}  # NVENC quality fallback values
 # choices from the Options box (set by /api/start for each run)
-OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc", "maxside": 0, "recycle": False, "replace": False, "skip_test": False, "stop_after": 0.0, "height": 1080, "fps": 0, "copy_rest": False, "roots": []}
+OPT = {"protect": True, "min_img_kb": 0, "skip_hevc": False, "min_vmbps": 0.0, "meta": "keep", "gpu": False, "after": "none", "effort": 5, "workers": 0, "vmode": "cpu", "engine": "auto", "imgfmt": "webp", "vcodec": "hevc", "maxside": 0, "recycle": False, "replace": False, "stop_after": 0.0, "height": 1080, "fps": 0, "copy_rest": False, "roots": []}
 BASE_DIR0 = DATA_DIR
 _EMPTY_SRC = {"folders": [], "files": [], "rec": True, "label": ""}
 REPORT_DIR = os.path.join(DATA_DIR, "reports")
@@ -143,13 +150,23 @@ class Cancelled(Exception):
     pass
 
 
+def shallow(im):
+    """16 bits a channel scaled down to 8. A plain convert turns everything above 255 white."""
+    if not im.mode.startswith("I"):
+        return im
+    deep = im.convert("I")
+    if im.mode != "I" or deep.getextrema()[1] > 255:
+        deep = deep.point(lambda v: v * (1 / 256))
+    return deep.convert("L")
+
+
 def _thumb(p):
     with Image.open(p) as im:
         try:
             im.draft("RGB", (96, 96))
         except Exception:
             pass
-        im = im.convert("RGB")
+        im = shallow(im).convert("RGB")
         im.thumbnail((24, 24))
         return im.copy()
 

@@ -184,9 +184,15 @@ def _probe_mkv(path):
                                         t["w"] = int.from_bytes(buf[a5:b5], "big")
                                     elif e5 == 0xBA:
                                         t["h"] = int.from_bytes(buf[a5:b5], "big")
+                                    elif e5 == 0x55B0:  # Colour
+                                        for e6, a6, b6 in _ebml_children(buf, a5, b5):
+                                            if e6 == 0x55BA:  # transfer: 16 = PQ (HDR10), 18 = HLG
+                                                t["tr"] = int.from_bytes(buf[a6:b6], "big")
                         if t.get("type") == 1 and "w" not in out:
                             out["w"], out["h"] = t.get("w"), t.get("h")
                             out["c"] = MKV_CODECS.get(t.get("codec"), (t.get("codec") or "").replace("V_", ""))
+                            if t.get("tr") in (16, 18):
+                                out["hdr"] = "HLG HDR" if t["tr"] == 18 else "HDR10"
                             if t.get("dd"):
                                 out["f"] = round(1e9 / t["dd"], 2)
                 elif e2 == 0x1F43B675:  # first Cluster: header part is over

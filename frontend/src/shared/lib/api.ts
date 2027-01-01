@@ -18,19 +18,18 @@ export interface Item {
 }
 
 export interface ResultItem extends Item {
+  warn?: boolean // the copy missed the quality target
   status: string // ok | warn | done | kept | skipped | error | cancelled
   msg?: string
   new_size: number | null
   new_path?: string
   copied?: boolean // put in the output folder as it was
-  test_skip?: boolean // short test pieces barely shrank, so it was not compressed
 }
 
 export interface Cur {
   id: number
   name: string
   pct?: number
-  testing?: boolean // trying short pieces first
   seconds?: number // time spent on this file so far
 }
 

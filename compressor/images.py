@@ -10,8 +10,7 @@ import threading
 import time
 from collections import namedtuple
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from . import skiptest
-from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OLD_SUFFIX_RE, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS
+from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OLD_SUFFIX_RE, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS, several_pictures, shallow
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
@@ -199,7 +198,7 @@ def to_working(im):
         return im.convert("RGBA" if "transparency" in im.info else "RGB")
     if im.mode in ("LA", "PA") or (im.mode == "L" and "transparency" in im.info):
         return im.convert("RGBA")
-    return im.convert("RGB")
+    return shallow(im).convert("RGB")
 
 
 def psnr(a, b):
@@ -406,6 +405,7 @@ def process(item, preset):
     path = item["path"]
     tmp = None
     reserved = None
+    item.pop("warn", None)
     try:
         wait_if_paused()
         if cancel.is_set():
@@ -430,6 +430,9 @@ def process(item, preset):
         item["mtime_ns"] = st.st_mtime_ns
         cfg = PRESETS[preset]
         with Image.open(path) as im0:
+            if several_pictures(im0):
+                item.update(status="skipped", msg="animation or several pages - left alone, a copy would keep only the first")
+                return
             if OPT["protect"]:
                 why = img_protect(im0.info)
                 if why:
@@ -475,6 +478,7 @@ def process(item, preset):
             pass
         item.update(
             status="warn" if warn else "ok",
+            warn=warn,
             new_path=target,
             new_size=new_size,
             psnr=round(score, 1),
@@ -775,6 +779,7 @@ def process_video(item):
     cancel = JOB["cancel"]
     path = item["path"]
     tmp = reserved = None
+    item.pop("warn", None)
     try:
         wait_if_paused()
         if cancel.is_set():
@@ -798,18 +803,6 @@ def process_video(item):
             if why:
                 item.update(status="skipped", msg=why)
                 return
-        if OPT["skip_test"] and ff:
-            JOB["cur"] = item["id"]
-            item.update(pct=0.0, started=time.time(), testing=True)
-            LOG.info("trying short pieces of %s first", path)
-            mode = "gpu" if JOB["gpu"] and not JOB["gpu_broken"] else ("slow" if OPT.get("vmode") == "slow" else "cpu")
-            ratio = skiptest.guess_ratio(ff, path, item["size"], JOB.get("vspec") or JOB["vkey"], mode, info, None, cancel)
-            item.pop("testing", None)
-            if ratio is not None:
-                LOG.info("guess for %s: about %d%% of the original size", path, round(ratio * 100))
-                if ratio >= skiptest.SKIP_AT:
-                    item.update(status="skipped", test_skip=True, msg="short test pieces barely shrank, so it was left alone")
-                    return
         target, reserved, skip = alloc_target(path, psuffix, ".mp4")
         if skip:
             item.update(status="skipped", msg=skip)
