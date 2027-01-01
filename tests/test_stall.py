@@ -30,3 +30,9 @@ def test_stop_works_while_ffmpeg_is_silent():
     with pytest.raises(ffmpeg.Cancelled):
         ffmpeg._run_ff([sys.executable, "-c", "import time; time.sleep(60)"], {}, cancel, 100)
     assert time.time() - start < 15
+
+
+def test_the_copy_uses_a_clock_that_fits_long_still_frames(monkeypatch):
+    monkeypatch.setattr(ffmpeg, "ff_encoders", lambda ff: {"libx264", "libx265"})
+    cmd = ffmpeg.ff_cmd("ffmpeg", "a.mp4", "b.mp4", "balanced", "cpu", {})
+    assert cmd[cmd.index("-video_track_timescale") + 1] == "90000"

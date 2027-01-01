@@ -238,6 +238,9 @@ def ff_cmd(ff, src, out, vkey, mode, info, secs=None, audio_copy=True, codec=Non
             cmd += ["-c:a", "aac", "-b:a", "96k"]
         else:
             cmd += ["-c:a", "copy"] if audio_copy else ["-c:a", "aac", "-b:a", "160k"]
+    # Screen recordings can sit still for minutes. FFmpeg may pick such a fine clock for the copy that one long
+    # frame no longer fits in the MP4, and it fails with "not yet implemented". 1/90000 of a second is standard.
+    cmd += ["-video_track_timescale", "90000"]
     cmd += ["-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out]
     return cmd
 
