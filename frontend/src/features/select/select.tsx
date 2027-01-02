@@ -21,6 +21,12 @@ import { scanAndRoute } from "@/features/select/scan";
 import { useApp } from "@/shared/lib/store";
 import { cn } from "@/shared/lib/utils";
 
+const KINDS = [
+  { value: "both", label: "Both" },
+  { value: "image", label: "Photos only" },
+  { value: "video", label: "Videos only" },
+] as const;
+
 const VIDEO_FILE = /\.(mp4|mov|mkv|avi|wmv|m4v|webm|ts|mts|m2ts|flv)$/i;
 
 function Row({
@@ -58,7 +64,7 @@ function Row({
 }
 
 export function Select() {
-  const { folders, files, recursive, patch } = useApp();
+  const { folders, files, recursive, scanKind, patch } = useApp();
   const [paste, setPaste] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [msg, setMsg] = useState("");
@@ -174,6 +180,29 @@ export function Select() {
           ))}
         </ul>
       )}
+
+      <fieldset className="mt-6 flex flex-wrap items-center justify-center gap-2">
+        <legend className="sr-only">What to look for</legend>
+        <span aria-hidden className="text-sm text-muted-foreground">Look for</span>
+        {KINDS.map((k) => (
+          <label
+            key={k.value}
+            className={cn(
+              "cursor-pointer rounded-full border px-4 py-1.5 text-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+              scanKind === k.value ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-accent",
+            )}
+          >
+            <input
+              type="radio"
+              name="scan-kind"
+              className="sr-only"
+              checked={scanKind === k.value}
+              onChange={() => patch({ scanKind: k.value })}
+            />
+            {k.label}
+          </label>
+        ))}
+      </fieldset>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         {folders.length > 0 ? (

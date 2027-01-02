@@ -55,8 +55,8 @@ export async function scanAndRoute(): Promise<string> {
 }
 
 async function run(): Promise<string> {
-  const { folders, files, recursive, patch } = useApp.getState()
-  const start = await api<{ ok?: boolean; error?: string }>("/api/scanstart", { kind: "both", folders, files, recursive, turbo: true })
+  const { folders, files, recursive, scanKind, patch } = useApp.getState()
+  const start = await api<{ ok?: boolean; error?: string }>("/api/scanstart", { kind: scanKind, folders, files, recursive, turbo: true })
   if (start.error === "unknown endpoint") return STALE
   if (start.error) return start.error
   patch({ scanNote: "", scan: { images: 0, videos: 0, bytes: 0, folder: "", status: "", elapsed: 0 } })
@@ -68,7 +68,7 @@ async function run(): Promise<string> {
   const items: Record<number, Item> = {}
   for (const it of res.items ?? []) items[it.id] = it
   const list = Object.values(items)
-  if (list.length === 0) return "No photos or videos found there."
+  if (list.length === 0) return `No ${scanKind === "image" ? "photos" : scanKind === "video" ? "videos" : "photos or videos"} found there.`
   patch({ items, allItems: items, scope: "", scanNote: res.note ?? "" })
 
   let ff = useApp.getState().ff

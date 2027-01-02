@@ -298,7 +298,8 @@ def restore_run_list(run):
 def sc_run(folders, files, recursive, kinds, turbo=False):
     try:
         found = scan_all(folders, recursive, kinds, files, SC, SC["cancel"], turbo)
-        SC.update(items=scan_register(kinds, found), state="done")
+        # the whole list is replaced, so photos from an earlier scan don't linger after a "videos only" one
+        SC.update(items=scan_register(("image", "video"), {"image": [], "video": [], **found}), state="done")
     except Cancelled:
         SC["state"] = "cancelled"
     except Exception as e:  # noqa

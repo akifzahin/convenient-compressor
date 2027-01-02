@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { ArrowLeft, ChevronRight, Eye, FolderOpen } from "lucide-react"
 import { ReportCard } from "@/features/report/report-card"
+import { fitLabel } from "@/features/report/fit-label"
 import { squarify } from "@/features/report/squarify"
 import type { Item } from "@/shared/lib/api"
 import { Button } from "@/shared/ui/button"
@@ -148,7 +149,8 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
         {tiles.map((t) => {
           const c = colourOf(t.bytes / total)
           const on = t.id === chosen
-          const narrow = t.w < 76 // a slimmer label, so thin tiles aren't left blank
+          const pad = t.w < 76 || t.h < 60 ? 3 : 10
+          const fit = fitLabel(t.name, t.w - 4 - 2 * pad, t.h - 4 - 2 * pad)
           return (
             <div key={t.id} className="absolute p-[2px]" style={{ left: t.x, top: t.y, width: t.w, height: t.h }}>
               <button
@@ -158,21 +160,20 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
                 onClick={() => setChosen(t.id)}
                 onDoubleClick={() => open(t)}
                 className={cn(
-                  "pop-in block h-full w-full overflow-hidden rounded-lg text-left transition hover:brightness-110",
-                  narrow ? "p-1 text-[11px] leading-tight" : "p-2.5 text-sm",
+                  "pop-in flex h-full w-full flex-col items-start overflow-hidden rounded-lg text-left leading-tight transition hover:brightness-110",
                   on && "ring-4 ring-foreground ring-inset",
                   t.mixed && "bg-muted ring-1 ring-border",
                 )}
-                style={t.mixed ? undefined : { background: c.bg, color: c.fg }}
+                style={{ padding: pad, fontSize: fit.size, ...(t.mixed ? null : { background: c.bg, color: c.fg }) }}
               >
-                {t.w >= 36 && t.h >= 34 && (
-                  <>
-                    <div className="truncate font-semibold">{t.name}</div>
-                    <div className="tabular-nums">
+                {t.w >= 22 && t.h >= 22 && (
+                  <div className={cn("max-h-full max-w-full", fit.mode === "up" && "[writing-mode:vertical-rl]")}>
+                    <div className={cn("font-semibold", fit.mode === "wrap" ? "break-all" : "whitespace-nowrap")}>{t.name}</div>
+                    <div className="whitespace-nowrap tabular-nums">
                       {pct(t.bytes / total)}
-                      {!narrow && t.h >= 66 && <span className="opacity-80"> · {fmt(t.bytes)}</span>}
+                      {fit.mode === "line" && t.w >= 130 && t.h >= 66 && <span className="opacity-80"> · {fmt(t.bytes)}</span>}
                     </div>
-                  </>
+                  </div>
                 )}
               </button>
             </div>

@@ -125,6 +125,17 @@ def test_save_to_another_folder(page, media, tmp_path):
     assert len(list(out.iterdir())) == 3
 
 
+def test_looking_for_videos_only_leaves_photos_out(page, media):
+    button(page, "Start").click()
+    page.get_by_text("Paste a folder path instead").click()
+    box = page.get_by_placeholder("Paste a folder path and press Enter")
+    box.fill(str(media))
+    box.press("Enter")
+    page.get_by_text("Videos only", exact=True).click()
+    button(page, "Continue").click()
+    expect(page.get_by_text("across 1 file", exact=True)).to_be_visible(timeout=90000)
+
+
 def test_saying_no_to_removing_originals_does_nothing(page, media):
     before = snapshot(media)
     to_options(page, media)

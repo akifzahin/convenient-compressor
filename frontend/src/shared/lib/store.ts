@@ -59,6 +59,7 @@ interface AppState {
   folders: string[]
   files: string[]
   recursive: boolean
+  scanKind: "both" | "image" | "video"
   items: Record<number, Item>
   allItems: Record<number, Item>
   scope: string
@@ -102,6 +103,7 @@ export const useApp = create<AppState>()((set) => ({
   folders: [],
   files: [],
   recursive: true,
+  scanKind: "both",
   items: {},
   allItems: {},
   scope: "",
@@ -154,7 +156,7 @@ export const view = (id: number) => useApp.setState({ viewing: id })
 // Keeps your place and your picks when the page is reloaded. It lives in this browser tab only.
 const SAVE_KEY = "cc-state-v1"
 const SAVED = [
-  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanNote", "items", "allItems", "scope",
+  "step", "afterSetup", "returnTo", "setupDone", "folders", "files", "recursive", "scanKind", "scanNote", "items", "allItems", "scope",
   "preset", "vres", "vfps", "vq", "vaudio", "maxside", "vspeed", "imgfmt", "vcodec", "more", "outMode", "outDir", "protect", "copyRest", "hdrFound", "stopAfter", "results",
   "since", "total", "recycled", "startedAt", "outDirUsed",
 ] as const
