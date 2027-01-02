@@ -15,6 +15,131 @@ from .probe import probe_video
 # ---- quick "how much would I save" estimate for the simple screen
 QE = {"state": "idle", "text": "", "done": 0, "total": 0, "error": "", "result": None, "cancel": threading.Event()}
 VIDEO_GUESS_MBPS = {"gameplay": 0.8, "balanced": 4.0, "high": 8.0, "keep4k": 14.0}
+SAMPLES = 6  # short test encodes shared between the groups below
+HEAVY_MBPS, MEDIUM_MBPS = 8.0, 3.0  # how much data each second of a video holds
+
+
+def video_group(size, dur):
+    """Heavy videos usually shrink far more than light ones, so each group is tested and counted on its own."""
+    mbps = size * 8 / dur / 1e6
+    return "heavy" if mbps >= HEAVY_MBPS else "medium" if mbps >= MEDIUM_MBPS else "light"
+
+
+def plan_samples(groups, total=SAMPLES):
+    """groups: {name: [video]}. Returns {name: (videos to test, spares)}. Every group gets one test, the
+    rest go to the groups holding the most data, and within a group big videos are the likelier picks."""
+    size = {g: sum(v["size"] for v in vs) for g, vs in groups.items() if vs}
+    count = {g: 1 for g in size}
+    while sum(count.values()) < total:
+        room = [g for g in count if count[g] < len(groups[g])]
+        if not room:
+            break
+        count[max(room, key=lambda g: size[g] / count[g])] += 1
+    plan = {}
+    for g, n in count.items():
+        vs = sorted(groups[g], key=lambda v: v["size"], reverse=True)
+        picks, seen, at = [], 0, 0
+        for k in range(n):
+            target = (k + 0.5) / n * size[g]
+            while seen + vs[at]["size"] < target:
+                seen += vs[at]["size"]
+                at += 1
+            if vs[at] not in picks:
+                picks.append(vs[at])
+        spares = [v for v in vs if v not in picks]
+        picks += spares[:n - len(picks)]
+        plan[g] = (picks, [v for v in spares if v not in picks])
+    return plan
+
+
+def try_piece(ff, video, dur, info, vkey, vmode, vcodec, cancel):
+    """Encodes a few seconds from the middle. Returns (size ratio, bytes covered, seconds taken, problem)."""
+    secs = max(1, int(min(10 if vmode == "gpu" else 4, dur)))
+    start = int(max(0, dur - secs) / 2)
+    d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
+    try:
+        out = os.path.join(d, "q.mp4")
+        for m in ([vmode, "cpu"] if vmode == "gpu" else [vmode]):
+            t0 = time.perf_counter()
+            rc, errs, _n = encode_ff(ff, {}, video["path"], out, vkey, m, dict(info, d=dur), cancel,
+                                     secs=secs, codec=vcodec, ss=start)
+            if rc == 0 and os.path.isfile(out):
+                part = video["size"] * min(secs, dur) / float(dur)
+                return min(1.0, os.path.getsize(out) / part), part, time.perf_counter() - t0, ""
+        LOG.warning("estimate encode failed for %s: %s", video["path"], errs[-8:])
+        return None, 0, 0, error_tail(errs) or "FFmpeg stopped with code %s" % rc
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def est_videos(q, cancel, vids, ff, vkey, spec, vmode, vcodec):
+    tot = sum(v["size"] for v in vids)
+    groups, infos, problem = {}, {}, ""
+
+    def length(v):
+        if cancel.is_set():
+            raise Cancelled()
+        return v, probe_video(v["path"])
+
+    q["text"] = "Reading your videos"
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for v, info in ex.map(length, vids):
+            infos[v["path"]] = info
+            if info.get("d"):
+                groups.setdefault(video_group(v["size"], info["d"]), []).append(v)
+    if not groups and ff:  # no length in any header: ask FFmpeg about a few
+        for v in sorted(vids, key=lambda v: v["size"], reverse=True)[:SAMPLES]:
+            if cancel.is_set():
+                raise Cancelled()
+            d = ff_duration(ff, v["path"])
+            if d:
+                infos[v["path"]] = dict(infos[v["path"]], d=d)
+                groups.setdefault(video_group(v["size"], d), []).append(v)
+            else:
+                problem = "Couldn't read the length of %s" % v["name"]
+    if not ff:
+        problem = "FFmpeg isn't installed"
+
+    plan = plan_samples(groups) if ff else {}
+    q["total"] = q["done"] + sum(len(p) for p, _ in plan.values())
+    q["text"] = "Trying short pieces of your videos"
+    results = {}  # group -> list of (ratio, bytes covered, seconds)
+    for g, (picks, spares) in plan.items():
+        for v in picks:
+            while v is not None:
+                if cancel.is_set():
+                    raise Cancelled()
+                info = infos[v["path"]]
+                ratio, part, took, err = try_piece(ff, v, info["d"], info, spec or vkey, vmode, vcodec, cancel)
+                if ratio is not None:
+                    results.setdefault(g, []).append((ratio, part, took))
+                    break
+                problem = err
+                v = spares.pop(0) if spares else None
+            q["done"] += 1
+
+    # picks already favour big videos, so a plain average is the size-weighted one
+    ratios = {g: sum(r for r, _, _ in rs) / len(rs) for g, rs in results.items()}
+    pace = {g: sum(t for _, _, t in rs) / sum(p for _, p, _ in rs) for g, rs in results.items()}
+    if ratios:
+        size = {g: sum(v["size"] for v in groups[g]) for g in ratios}
+        all_ratio = sum(ratios[g] * size[g] for g in ratios) / sum(size.values())
+        all_pace = sum(pace[g] * size[g] for g in ratios) / sum(size.values())
+        tested = sum(size.values())
+        after = sum(ratios[g] * size[g] for g in ratios) + all_ratio * (tot - tested)
+        seconds = sum(pace[g] * size[g] for g in ratios) + all_pace * (tot - tested)
+        how, problem = "test", ""
+    else:
+        mid = sorted(vids, key=lambda v: v["size"])[len(vids) // 2]
+        dur = infos[mid["path"]].get("d") or 0
+        mbps = mid["size"] * 8 / dur / 1e6 if dur else 0
+        tgt = VIDEO_GUESS_MBPS.get(vkey, 4.0)
+        after = tot * (min(1.0, tgt / mbps) if mbps else 0.3)
+        # no test possible: assume a typical 10 Mbit/s source and a typical encoding speed
+        seconds = tot * 8 / 10e6 / {"gpu": 5.0, "cpu": 1.0, "slow": 0.4}[vmode]
+        how = "guess"
+    return {"n": len(vids), "bytes": tot, "after": int(after), "ratio": after / tot if tot else 1.0,
+            "how": how, "seconds": int(seconds), "error": problem}
 
 
 def quick_est(params):
@@ -38,7 +163,7 @@ def quick_est(params):
             n = min(len(imgs), 6)
             picks = [imgs[int((i + 0.5) / n * len(imgs))] for i in range(n)]
         ff = find_ffmpeg() if vids else ""
-        q["total"] = len(picks) + (1 if vids else 0)
+        q["total"] = len(picks) + min(len(vids), SAMPLES)
         q["done"] = 0
         res = {"images": None, "videos": None}
         if picks:
@@ -66,50 +191,7 @@ def quick_est(params):
             res["images"] = {"n": len(imgs), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "sampled": len(got),
                              "seconds": int((per_photo if per_photo is not None else 0.3) * len(imgs))}
         if vids:
-            q["text"] = "Trying a short piece of a video"
-            tot = sum(x["size"] for x in vids)
-            ratio, how, seconds, problem = None, "guess", None, ""
-            middle = len(vids) // 2
-            dur, mid = 0, vids[middle]
-            # the middle file first; if it can't be tried, two others
-            for mid in [vids[middle], vids[-1], vids[0]][:min(3, len(vids))]:
-                if cancel.is_set():
-                    raise Cancelled()
-                info = probe_video(mid["path"])
-                dur = info.get("d") or (ff_duration(ff, mid["path"]) if ff else 0)
-                if not ff or not dur:
-                    problem = "Couldn't read the length of %s" % mid["name"] if ff else "FFmpeg isn't installed"
-                    continue
-                info["d"] = dur
-                secs = max(1, int(min(10 if vmode == "gpu" else 4, dur)))
-                d = tempfile.mkdtemp(prefix="bench_", dir=BASE_DIR)
-                try:
-                    out = os.path.join(d, "q.mp4")
-                    for m in ([vmode, "cpu"] if vmode == "gpu" else ["cpu"]):
-                        t0 = time.perf_counter()
-                        rc, errs, _n = encode_ff(ff, {}, mid["path"], out, spec or vkey, m, info, cancel, secs=secs, codec=vcodec)
-                        if rc == 0 and os.path.isfile(out):
-                            break
-                    if rc == 0 and os.path.isfile(out):
-                        part = mid["size"] * min(secs, dur) / float(dur)
-                        ratio, how = min(1.0, os.path.getsize(out) / part), "test"
-                        # time taken for this piece, scaled up to all the video data: a rough guide only
-                        seconds = int((time.perf_counter() - t0) * tot / part)
-                        problem = ""
-                        break
-                    problem = error_tail(errs) or "FFmpeg stopped with code %s" % rc
-                    LOG.warning("estimate encode failed for %s: %s", mid["path"], errs[-8:])
-                finally:
-                    shutil.rmtree(d, ignore_errors=True)
-            if ratio is None:
-                mbps = mid["size"] * 8 / dur / 1e6 if dur else 0
-                tgt = VIDEO_GUESS_MBPS.get(vkey, 4.0)
-                ratio = min(1.0, tgt / mbps) if mbps else 0.3
-                # no test possible: assume a typical 10 Mbit/s source and a typical encoding speed
-                speed = {"gpu": 5.0, "cpu": 1.0, "slow": 0.4}[vmode]
-                seconds = int(tot * 8 / 10e6 / speed)
-            q["done"] += 1
-            res["videos"] = {"n": len(vids), "bytes": tot, "after": int(tot * ratio), "ratio": ratio, "how": how, "seconds": seconds, "error": problem}
+            res["videos"] = est_videos(q, cancel, vids, ff, vkey, spec, vmode, vcodec)
         q["result"] = res
         q["state"] = "done"
     except Cancelled:
