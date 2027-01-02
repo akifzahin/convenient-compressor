@@ -5,7 +5,7 @@ import logging.handlers
 import os
 import threading
 import time
-from .core import BASE_DIR, EXTS, PRESETS, VIDEO_EXTS, Image, LOG, _thumb, same_picture, RECENT
+from .core import copy_stem, BASE_DIR, EXTS, PRESETS, VIDEO_EXTS, Image, LOG, _thumb, same_picture, RECENT
 
 
 try:
@@ -229,7 +229,7 @@ def db_outputs():
 
 def _find_output(src, st, outdir, suffix, ext, content=False):
     folder = outdir or os.path.dirname(src)
-    stem = os.path.splitext(os.path.basename(src))[0] + suffix
+    stem = copy_stem(folder or ".", os.path.splitext(os.path.basename(src))[0], suffix, ext)
     is_img = ext in (".webp", ".jpg")
     sd = ts = None
     for n in range(1, 60):

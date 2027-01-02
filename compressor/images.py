@@ -10,7 +10,7 @@ import threading
 import time
 from collections import namedtuple
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from .core import APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OLD_SUFFIX_RE, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS, several_pictures, shallow
+from .core import copy_stem, APP_DIR, Cancelled, DATA_DIR, ENC_METHOD, EXTS, GPU_Q, HB_CUSTOM, Image, ImageChops, ImageStat, JOB, LOCK, LOG, OLD_SUFFIX_RE, OPT, OUT_SUFFIX_RE, PRESETS, RESERVED, SKIP_DIRS, VIDEO_EXTS, several_pictures, shallow
 from .turbo import TurboCancelled, TurboOff, list_folder
 from .ffmpeg import encode_ff, find_ffmpeg
 from .probe import probe_video
@@ -586,8 +586,8 @@ def alloc_target(path, suffix, ext):
     """Pick the output path: the first free name (name, name_2, name_3 ...). Nothing is ever overwritten.
     Returns (target, reserved_name_or_None, skip_message_or_None)."""
     d, base = os.path.split(path)
-    stem = os.path.splitext(base)[0] + suffix
     outdir = out_folder(path)
+    stem = copy_stem(outdir or d or ".", os.path.splitext(base)[0], suffix, ext)
     if JOB["outdir"]:
         os.makedirs(outdir, exist_ok=True)
     with LOCK:

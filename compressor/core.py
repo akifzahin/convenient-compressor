@@ -1,4 +1,5 @@
 """Settings, constants and shared state used by every other part (also checks that Pillow is installed)."""
+import hashlib
 import logging
 from collections import deque
 import logging.handlers
@@ -158,6 +159,26 @@ def shallow(im):
     if im.mode != "I" or deep.getextrema()[1] > 255:
         deep = deep.point(lambda v: v * (1 / 256))
     return deep.convert("L")
+
+
+LONGEST_COPY = 250  # characters in a copy's whole path: many players stop at 260, and ".part" still has to fit
+
+
+def copy_stem(folder, stem, suffix, ext):
+    """The copy's name without its ending: name + suffix, with the name cut short if the path would get too long.
+    A short code made from the whole name keeps two long names apart, and the same name always gives the same result."""
+
+    def units(text):  # length the way Windows counts it
+        return len(text.encode("utf-16-le")) // 2
+
+    room = LONGEST_COPY - units(os.path.join(os.path.abspath(folder), "")) - units(suffix + ext) - 4  # 4: "_999"
+    if units(stem) <= room:
+        return stem + suffix
+    code = "~" + hashlib.sha1(stem.encode("utf-8", "surrogatepass")).hexdigest()[:6]
+    cut = stem[: max(room - len(code), 8)]
+    while units(cut) > max(room - len(code), 8):
+        cut = cut[:-1]
+    return cut.rstrip(" .") + code + suffix
 
 
 def _thumb(p):
