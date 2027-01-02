@@ -148,6 +148,7 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
         {tiles.map((t) => {
           const c = colourOf(t.bytes / total)
           const on = t.id === chosen
+          const narrow = t.w < 76 // a slimmer label, so thin tiles aren't left blank
           return (
             <div key={t.id} className="absolute p-[2px]" style={{ left: t.x, top: t.y, width: t.w, height: t.h }}>
               <button
@@ -157,18 +158,19 @@ export function SpaceMap({ items, onPick }: { items: Item[]; onPick: (items: Ite
                 onClick={() => setChosen(t.id)}
                 onDoubleClick={() => open(t)}
                 className={cn(
-                  "pop-in block h-full w-full overflow-hidden rounded-lg p-2.5 text-left transition hover:brightness-110",
+                  "pop-in block h-full w-full overflow-hidden rounded-lg text-left transition hover:brightness-110",
+                  narrow ? "p-1 text-[11px] leading-tight" : "p-2.5 text-sm",
                   on && "ring-4 ring-foreground ring-inset",
                   t.mixed && "bg-muted ring-1 ring-border",
                 )}
                 style={t.mixed ? undefined : { background: c.bg, color: c.fg }}
               >
-                {t.w >= 76 && t.h >= 44 && (
+                {t.w >= 36 && t.h >= 34 && (
                   <>
-                    <div className="truncate text-sm font-semibold">{t.name}</div>
-                    <div className="text-sm tabular-nums">
+                    <div className="truncate font-semibold">{t.name}</div>
+                    <div className="tabular-nums">
                       {pct(t.bytes / total)}
-                      {t.h >= 66 && <span className="opacity-80"> · {fmt(t.bytes)}</span>}
+                      {!narrow && t.h >= 66 && <span className="opacity-80"> · {fmt(t.bytes)}</span>}
                     </div>
                   </>
                 )}

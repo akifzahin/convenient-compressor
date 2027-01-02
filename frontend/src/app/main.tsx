@@ -4,6 +4,9 @@ import "@fontsource-variable/bricolage-grotesque"
 import "./index.css"
 import "./theme.css"
 import App from "./App"
+import { enableZoomKeys } from "@/app/zoom"
+
+enableZoomKeys()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
